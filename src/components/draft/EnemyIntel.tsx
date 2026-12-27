@@ -20,6 +20,7 @@ import type {
 import { ROLES } from '../../api/types';
 import { formatRank, ROLE_LABEL } from '../../lib/format';
 import { ChampionAvatar } from '../ChampionAvatar';
+import { Icon } from '../icons';
 import { BulletList, Chip, RoleBadge, Spinner } from '../ui';
 
 type ChampMap = Map<string, ChampionInfo>;
@@ -158,7 +159,7 @@ export function EnemyProfileCard({ profile, insight, onRemove }: {
         </div>
         <span className={`esource esource--${profile.source}`} title={SOURCE_TITLE[profile.source]}>{SOURCE_LABEL[profile.source]}</span>
         {onRemove && (
-          <button type="button" className="icon-btn" onClick={onRemove} aria-label={`Retirer ${label} du repérage`}>×</button>
+          <button type="button" className="icon-btn" onClick={onRemove} aria-label={`Retirer ${label} du repérage`}><Icon name="close" size={16} /></button>
         )}
       </header>
       <div className="eprofile__row">
@@ -210,7 +211,7 @@ function StatusRow({ s, onRetry, onRemove }: { s: ProfileStatus; onRetry: () => 
       ) : (
         <div className="estatus__actions">
           <button type="button" className="btn btn--ghost btn--sm" onClick={onRetry}>Réessayer</button>
-          <button type="button" className="icon-btn" onClick={onRemove} aria-label={`Retirer ${label}`}>×</button>
+          <button type="button" className="icon-btn" onClick={onRemove} aria-label={`Retirer ${label}`}><Icon name="close" size={16} /></button>
         </div>
       )}
     </li>
@@ -344,9 +345,15 @@ export function PickOrderCard({ items }: { items: string[] }) {
   return (
     <section className="card pickorder" aria-labelledby="pick-order-title">
       <h3 id="pick-order-title" className="card__title">Ordre de pick</h3>
-      <ol className="pickorder__list">
-        {items.map((t, i) => <li key={i}>{t}</li>)}
-      </ol>
+      <p className="pickorder__now">{items[0]}</p>
+      {items.length > 1 && (
+        <details className="details">
+          <summary>La suite</summary>
+          <ul className="pickorder__list">
+            {items.slice(1).map((t, i) => <li key={i}>{t}</li>)}
+          </ul>
+        </details>
+      )}
     </section>
   );
 }
@@ -367,7 +374,7 @@ export function PredictionsCard({ predictions, profiles }: { predictions: EnemyR
             <li key={pred.role} className="pred">
               <div className="pred__head">
                 <RoleBadge role={pred.role} />
-                {player && <span className="pred__player small">★ {enemyLabel({ ...player, champion_id: null }, champs)}</span>}
+                {player && <span className="pred__player small">{enemyLabel({ ...player, champion_id: null }, champs)}</span>}
               </div>
               <ul className="pred__cands" aria-label={`Champions probables, ${ROLE_LABEL[pred.role]}`}>
                 {pred.candidates.slice(0, 5).map((c) => {

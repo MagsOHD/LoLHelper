@@ -2,6 +2,9 @@
 import { buildCatalog, type ChampionCatalog, type DDragonChampion } from '../engine';
 
 export const DDRAGON_BASE = 'https://ddragon.leagueoflegends.com';
+
+/** Tall loading-screen illustration (308 x 560, not versioned by patch). */
+export const championArtUrl = (id: string): string => `${DDRAGON_BASE}/cdn/img/champion/loading/${encodeURIComponent(id)}_0.jpg`;
 export const OFFLINE_VERSION = 'offline';
 export const DDRAGON_LOCALE = 'fr_FR';
 export const CACHE_TTL_MS = 6 * 3600 * 1000;

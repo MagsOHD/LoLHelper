@@ -1,9 +1,10 @@
-import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useChampions } from '../api/hooks';
 import type { ChampionInfo, Role } from '../api/types';
 import { ROLES } from '../api/types';
-import { norm, ROLE_LABEL, ROLE_SHORT } from '../lib/format';
+import { norm, ROLE_LABEL } from '../lib/format';
 import { ChampionAvatar } from './ChampionAvatar';
+import { Icon, RoleIcon } from './icons';
 
 interface Props {
   label: string;
@@ -18,14 +19,19 @@ interface Props {
   showRoleFilter?: boolean;
   placeholder?: string;
   disabled?: boolean;
+  /** Id of the focusable control (lets a portrait next to it act as its <label>). */
+  controlId?: string;
+  /** Draft slots: the champion's art is already shown next to the picker. */
+  bare?: boolean;
 }
 
-const MAX_RESULTS = 60;
+const POP_WIDTH = 408;
+const VIEWPORT_MARGIN = 12;
 
-/** Searchable, keyboard-accessible champion combobox (search by French name). */
+/** Searchable champion combobox shown as a portrait grid, like in champion select (search by French name). */
 export function ChampionPicker({
   label, hideLabel, value, onSelect, onClear, exclude = [], role = null, showRoleFilter = true,
-  placeholder = 'Rechercher un champion…', disabled,
+  placeholder = 'Rechercher un champion…', disabled, controlId, bare,
 }: Props) {
   const { data: champions = [], isLoading } = useChampions();
   const [query, setQuery] = useState('');
@@ -36,8 +42,11 @@ export function ChampionPicker({
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLUListElement>(null);
   const wrapRef = useRef<HTMLDivElement>(null);
+  const popRef = useRef<HTMLDivElement>(null);
   const id = useId();
   const listId = `${id}-list`;
+  const inputId = controlId ?? `${id}-input`;
+  const [box, setBox] = useState({ left: 0, width: POP_WIDTH });
 
   useEffect(() => setRoleFilter(role), [role]);
 
@@ -50,7 +59,7 @@ export function ChampionPicker({
       (c) => !ex.has(c.id) && (!roleFilter || c.roles.includes(roleFilter)) && (!q || norm(c.name).includes(q) || norm(c.id).includes(q)),
     );
     if (q) list.sort((a, b) => Number(!norm(a.name).startsWith(q)) - Number(!norm(b.name).startsWith(q)));
-    return list.slice(0, MAX_RESULTS);
+    return list;
   }, [champions, query, roleFilter, exclude]);
 
   useEffect(() => setActive(0), [query, roleFilter]);
@@ -73,6 +82,36 @@ export function ChampionPicker({
     return () => document.removeEventListener('mousedown', onDoc);
   }, [open]);
 
+  // The grid is wider than most slots: keep it inside the viewport.
+  useLayoutEffect(() => {
+    if (!open) return;
+    const place = () => {
+      const r = wrapRef.current?.getBoundingClientRect();
+      if (!r) return;
+      const vw = document.documentElement.clientWidth;
+      const width = Math.min(Math.max(POP_WIDTH, r.width), vw - 2 * VIEWPORT_MARGIN);
+      setBox({ width, left: Math.max(VIEWPORT_MARGIN, Math.min(r.left, vw - VIEWPORT_MARGIN - width)) - r.left });
+    };
+    place();
+    window.addEventListener('resize', place);
+    return () => window.removeEventListener('resize', place);
+  }, [open]);
+
+  // Opened near the bottom of the screen: scroll just enough to show the whole grid.
+  useEffect(() => {
+    if (open) popRef.current?.scrollIntoView({ block: 'nearest' });
+  }, [open]);
+
+  /** Portraits per row, read from the laid-out grid. */
+  function columns(): number {
+    const items = listRef.current?.querySelectorAll<HTMLElement>('[role="option"]');
+    if (!items?.length) return 1;
+    const top = items[0].offsetTop;
+    let n = 0;
+    while (n < items.length && items[n].offsetTop === top) n++;
+    return Math.max(1, n);
+  }
+
   function choose(c: ChampionInfo) {
     onSelect(c.id);
     setQuery('');
@@ -84,10 +123,13 @@ export function ChampionPicker({
     if (e.key === 'ArrowDown') {
       e.preventDefault();
       setOpen(true);
-      setActive((a) => Math.min(results.length - 1, a + 1));
+      setActive((a) => (open ? Math.min(results.length - 1, a + columns()) : a));
     } else if (e.key === 'ArrowUp') {
       e.preventDefault();
-      setActive((a) => Math.max(0, a - 1));
+      setActive((a) => Math.max(0, a - columns()));
+    } else if (open && !query && (e.key === 'ArrowRight' || e.key === 'ArrowLeft')) {
+      e.preventDefault();
+      setActive((a) => Math.max(0, Math.min(results.length - 1, a + (e.key === 'ArrowRight' ? 1 : -1))));
     } else if (e.key === 'Enter') {
       if (open && results[active]) {
         e.preventDefault();
@@ -105,11 +147,12 @@ export function ChampionPicker({
   const showSelected = !!value && !editing;
 
   return (
-    <div className="picker" ref={wrapRef}>
-      <label htmlFor={`${id}-input`} className={hideLabel ? 'sr-only' : 'field__label'}>{label}</label>
+    <div className={`picker ${bare ? 'picker--bare' : ''}`} ref={wrapRef}>
+      <label htmlFor={inputId} className={hideLabel ? 'sr-only' : 'field__label'}>{label}</label>
       {showSelected ? (
         <div className="picker__selected">
           <button
+            id={inputId}
             type="button"
             className="picker__current"
             disabled={disabled}
@@ -120,12 +163,12 @@ export function ChampionPicker({
             }}
             aria-label={`${label} : ${selected?.name ?? value}. Changer`}
           >
-            <ChampionAvatar champion={selected} id={value ?? undefined} size={28} />
+            {!bare && <ChampionAvatar champion={selected} id={value ?? undefined} size={28} />}
             <span className="picker__current-name">{selected?.name ?? value}</span>
           </button>
           {onClear && (
             <button type="button" className="icon-btn" onClick={onClear} aria-label={`Retirer ${selected?.name ?? value}`} disabled={disabled}>
-              ×
+              <Icon name="close" size={16} />
             </button>
           )}
         </div>
@@ -133,7 +176,7 @@ export function ChampionPicker({
         <div className="picker__control">
           <input
             ref={inputRef}
-            id={`${id}-input`}
+            id={inputId}
             className="input"
             type="text"
             role="combobox"
@@ -155,7 +198,7 @@ export function ChampionPicker({
         </div>
       )}
       {open && !showSelected && (
-        <div className="picker__pop">
+        <div className="picker__pop" ref={popRef} style={box}>
           {showRoleFilter && (
             <div className="picker__roles" role="group" aria-label="Filtrer par rôle">
               <button type="button" className={`picker__role ${!roleFilter ? 'is-on' : ''}`} onClick={() => setRoleFilter(null)} aria-pressed={!roleFilter}>
@@ -170,7 +213,7 @@ export function ChampionPicker({
                   aria-pressed={roleFilter === r}
                   title={ROLE_LABEL[r]}
                 >
-                  <span aria-hidden="true">{ROLE_SHORT[r]}</span>
+                  <RoleIcon role={r} size={20} />
                   <span className="sr-only">{ROLE_LABEL[r]}</span>
                 </button>
               ))}
@@ -190,11 +233,8 @@ export function ChampionPicker({
                 onMouseDown={(e) => e.preventDefault()}
                 onClick={() => choose(c)}
               >
-                <ChampionAvatar champion={c} size={28} />
-                <span className="picker__opt-name">{c.name}</span>
-                <span className="picker__opt-roles">
-                  {c.roles.slice(0, 2).map((r) => ROLE_SHORT[r]).join(' · ')}
-                </span>
+                <ChampionAvatar champion={c} size={56} />
+                <span className="picker__opt-name" aria-hidden="true">{c.name}</span>
               </li>
             ))}
           </ul>

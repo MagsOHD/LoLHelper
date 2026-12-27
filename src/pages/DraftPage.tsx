@@ -9,12 +9,16 @@ import { useMeta, usePlayers, useTeams } from '../api/hooks';
 import { mergeDetectedGame, NO_ACTIVE_GAME, type DetectFriend } from '../api/spectator';
 import type { DraftAllySlot, DraftEnemySlot, DraftPhase, DraftState, Player } from '../api/types';
 import { CompanionHelp } from '../components/draft/CompanionHelp';
-import { BanAdviceCard, EnemyAnalysisCard, PickAdviceCard } from '../components/draft/DraftAdvice';
-import { DraftBoard } from '../components/draft/DraftBoard';
+import { BanAdviceCard, EnemyAnalysisCard, FriendTabs, lockedChampion, PickAdvicePanel } from '../components/draft/DraftAdvice';
+import { AllySide, EnemySide } from '../components/draft/DraftBoard';
 import { EnemyPlayersCard, PickOrderCard, PredictionsCard, RiotProgress, ScoutingPanel } from '../components/draft/EnemyIntel';
 import { InGamePanel } from '../components/draft/InGamePanel';
 import { OurClashCard } from '../components/clash/ClashCards';
+import { useConfirm } from '../components/Confirm';
+import { Icon } from '../components/icons';
 import { EmptyState, ErrorMessage, Skeleton, Spinner } from '../components/ui';
+import { Menu } from '../components/Menu';
+import { useMedia } from '../lib/useMedia';
 
 /** Automatic game detection while the draft is over but the game not detected yet. */
 export const AUTO_DETECT_MS = 30_000;
@@ -26,6 +30,12 @@ const PHASE_LABEL: Record<DraftPhase, string> = {
   finalization: 'Finalisation',
   in_game: 'En jeu',
   ended: 'Terminée',
+};
+
+/** Panels of the draft. "board" (picks and bans) is only a tab when the screen is too narrow to show it all. */
+type View = 'board' | 'game' | 'picks' | 'bans' | 'enemy' | 'scout';
+const VIEW_LABEL: Record<View, string> = {
+  board: 'Draft', game: 'Partie', picks: 'Picks', bans: 'Bans', enemy: 'Adversaires', scout: 'Repérage',
 };
 
 function SourceIndicator({ snap, players }: { snap: DraftSnapshot; players: Player[] }) {
@@ -65,6 +75,7 @@ function DraftView({ initial, title, subtitle, players }: { initial: DraftState;
   const { session, snap, enemyNotes } = useDraftSession(initial, players, engine.data, { platform, resolveEnemies: canFetchProfiles });
   const draft = snap?.draft;
   const { advice, error: adviceError } = useDraftAdvice(draft, players, engine.data);
+  const confirm = useConfirm();
   const [detect, setDetect] = useState<{ busy: boolean; msg: string | null; error: string | null }>({ busy: false, msg: null, error: null });
   const draftRef = useRef<DraftState | undefined>(draft);
   draftRef.current = draft;
@@ -120,11 +131,17 @@ function DraftView({ initial, title, subtitle, players }: { initial: DraftState;
     }));
   }, [session]);
 
-  const reset = () => {
+  const reset = async () => {
     if (!session || !draft) return;
-    if (!window.confirm('Réinitialiser la draft pour toute l’équipe ? (les adversaires repérés sont conservés)')) return;
-    const fresh = emptyDraft(draft.id, initial.player_ids, initial.team_id ?? null);
-    session.replace({ ...fresh, enemy_profiles: keptOnReset(draft) });
+    const ok = await confirm({
+      title: 'Réinitialiser la draft ?',
+      text: 'Les picks et les bans seront effacés pour toute l’équipe. Les adversaires repérés sont conservés.',
+      confirmLabel: 'Réinitialiser',
+    });
+    const latest = draftRef.current;
+    if (!ok || !latest) return;
+    const fresh = emptyDraft(latest.id, initial.player_ids, initial.team_id ?? null);
+    session.replace({ ...fresh, enemy_profiles: keptOnReset(latest) });
     setDetect({ busy: false, msg: null, error: null });
   };
 
@@ -171,6 +188,12 @@ function DraftView({ initial, title, subtitle, players }: { initial: DraftState;
     return () => clearInterval(t);
   }, [canDetect, session, phase, runDetect]);
 
+  // The panel follows the phase of the draft until someone picks a tab; a new phase takes over again.
+  const wide = useMedia('(min-width: 1100px)');
+  const [chosenView, setChosenView] = useState<View | null>(null);
+  const [chosenFriend, setChosenFriend] = useState<string | null>(null);
+  useEffect(() => setChosenView(null), [phase]);
+
   if (!snap || !draft) return <div className="stack" aria-busy="true"><Skeleton height={60} /><Skeleton height={320} /></div>;
 
   const exclude = usedChampions(draft);
@@ -178,113 +201,170 @@ function DraftView({ initial, title, subtitle, players }: { initial: DraftState;
   const friendAdvice = (advice?.players ?? [])
     .filter((a) => byId.has(a.player_id))
     .sort((a, b) => draft.ally.findIndex((s) => s.player_id === a.player_id) - draft.ally.findIndex((s) => s.player_id === b.player_id));
-  const toPick = friendAdvice.filter((a) => !a.locked_champion_id);
+  const slotOf = (pid: string) => draft.ally.find((s) => s.player_id === pid);
+  const currentAdvice = friendAdvice.find((a) => a.player_id === chosenFriend)
+    ?? friendAdvice.find((a) => !lockedChampion(a, slotOf(a.player_id)))
+    ?? friendAdvice[0];
   const bansOpen = draft.ally_bans.length < MAX_BANS && (draft.phase === 'planning' || draft.phase === 'ban' || !draft.ally.some((s) => s.locked));
   const active = activeEnemyProfiles(draft);
   const scouted = scoutedProfiles(draft);
 
+  const panels: View[] = inGame ? ['game', 'enemy'] : ['picks', ...(bansOpen ? ['bans' as const] : []), 'enemy', 'scout'];
+  const tabs: View[] = wide ? panels : ['board', ...panels];
+  const autoView: View = inGame ? 'game' : !wide ? 'board' : draft.phase === 'ban' && bansOpen ? 'bans' : 'picks';
+  const view = chosenView && tabs.includes(chosenView) ? chosenView : autoView;
+  const setSideBans = (side: 'ally' | 'enemy') => (bans: string[]) => setBans(side, bans);
+
   return (
     <div className="page draft-page">
       <header className="draft-head">
+        <Link to="/draft" className="icon-btn" aria-label="Changer d’équipe ou de joueur"><Icon name="back" /></Link>
         <div className="draft-head__title">
-          <Link to="/" className="back">← Équipe</Link>
-          <h1>Draft en direct</h1>
-          <p className="lead">{title}<span className="muted"> · {subtitle}</span></p>
+          <h1>{title}</h1>
+          <p className="muted small">{subtitle}</p>
         </div>
         <div className="draft-head__actions">
-          {canDetect && (
+          {!wide && (
+            <Menu
+              label="Actions de la draft"
+              items={[
+                ...(canDetect ? [{ label: 'Détecter la partie', disabled: detect.busy, onSelect: () => void runDetect(false) }] : []),
+                { label: 'Réinitialiser', danger: true, onSelect: () => void reset() },
+              ]}
+            />
+          )}
+          {wide && canDetect && (
             <button type="button" className="btn btn--ghost btn--sm" onClick={() => void runDetect(false)} disabled={detect.busy}>
               {detect.busy ? <><Spinner label="Détection" /> Détection…</> : 'Détecter la partie'}
             </button>
           )}
-          <button type="button" className="btn btn--danger btn--sm" onClick={reset}>Réinitialiser</button>
+          {wide && <button type="button" className="btn btn--ghost btn--sm" onClick={() => void reset()}>Réinitialiser</button>}
+        </div>
+        <div className="draft-status" role="status" aria-live="polite">
+          <strong className="draft-status__phase">{PHASE_LABEL[draft.phase]}</strong>
+          {draft.side && <span className={`side side--${draft.side}`}>Côté {draft.side === 'blue' ? 'bleu' : 'rouge'}</span>}
+          <SourceIndicator snap={snap} players={players} />
+          <SaveState snap={snap} />
+          <RiotProgress statuses={enemyProfiles.statuses} />
         </div>
       </header>
 
-      <div className="draft-status" role="status" aria-live="polite">
-        <SourceIndicator snap={snap} players={players} />
-        <span className="chip chip--muted">{PHASE_LABEL[draft.phase]}</span>
-        {draft.side && <span className={`chip chip--muted side side--${draft.side}`}>Côté {draft.side === 'blue' ? 'bleu' : 'rouge'}</span>}
-        <SaveState snap={snap} />
-        <RiotProgress statuses={enemyProfiles.statuses} />
-      </div>
       {snap.loadError && <ErrorMessage error={`Draft partagée indisponible (${snap.loadError}) : la saisie reste possible sur cet appareil.`} />}
+      {detect.busy && !wide && <p className="notice"><Spinner label="Détection" /> Recherche de la partie en cours…</p>}
       {detect.error && <ErrorMessage error={detect.error} />}
       {detect.msg && <p className="notice" role="status">{detect.msg}</p>}
-      {snap.liveFresh && (
-        <p className="hint">Les cases marquées <span className="dslot__client">Client</span> (numéros adverses cerclés) sont remplies par le programme compagnon : une modification à la main y sera remplacée à sa prochaine mise à jour.</p>
-      )}
 
-      {inGame && <InGamePanel draft={draft} profiles={active} statuses={enemyProfiles.statuses} />}
-
-      <div className={`draft-layout ${inGame ? 'draft-layout--ingame' : ''}`}>
-        <div className="draft-main">
-          <DraftBoard
-            ally={draft.ally}
-            enemy={draft.enemy}
-            allyBans={draft.ally_bans}
-            enemyBans={draft.enemy_bans}
+      <div className="draft-layout">
+        {(wide || view === 'board') && (
+          <AllySide
+            slots={draft.ally}
+            bans={draft.ally_bans}
             friends={friends}
             exclude={exclude}
             coverage={snap.liveFresh ? snap.coverage : null}
+            currentPlayer={wide && view === 'picks' ? currentAdvice?.player_id ?? null : null}
             h={h}
-            onAlly={setAlly}
-            onAllyPlayer={setAllyPlayer}
-            onEnemy={setEnemy}
-            onBans={setBans}
+            onSlot={setAlly}
+            onPlayer={setAllyPlayer}
+            onBans={setSideBans('ally')}
+            onFocusPlayer={setChosenFriend}
           />
-          {!inGame && <OurClashCard clash={ourClash} players={friends} tournaments={clashTournaments} enabled={canFetchProfiles} />}
-          {!inGame && <ScoutingPanel
-            profiles={scouted}
-            clash={clashProfiles(draft)}
-            clashNotes={enemyProfiles.clashNotes}
-            clientNotes={snap.liveFresh ? enemyNotes : []}
-            statuses={enemyProfiles.statuses}
-            insights={advice?.enemy_players ?? []}
-            platforms={meta.data?.platforms ?? [platform]}
-            defaultPlatform={platform}
-            enabled={canFetchProfiles}
-            onScout={enemyProfiles.scout}
-            onRemove={enemyProfiles.removeScouted}
-            onRetry={enemyProfiles.retry}
-          />}
-        </div>
+        )}
 
-        <section className="draft-advice" aria-labelledby="draft-advice-title">
-          <h2 id="draft-advice-title">Conseils</h2>
-          {engine.isPending && <div className="stack" aria-busy="true"><Skeleton height={140} /><Skeleton height={140} /></div>}
-          {engine.isError && <ErrorMessage error={engine.error} onRetry={() => engine.refetch()} />}
-          {adviceError && <ErrorMessage error={adviceError} />}
-          {advice && (
-            <>
-              {!inGame && <PickOrderCard items={advice.pick_order ?? []} />}
-              {!inGame && (friendAdvice.length === 0 ? (
-                <EmptyState title="Aucun ami à conseiller" icon="✦">
-                  Attribue une case à un ami (menu « Coéquipier ») pour recevoir des propositions de champions.
-                </EmptyState>
-              ) : (
-                <div className="advice-list">
-                  {[...toPick, ...friendAdvice.filter((a) => a.locked_champion_id)].map((a) => (
-                    <PickAdviceCard
-                      key={a.player_id}
-                      advice={a}
-                      player={byId.get(a.player_id)}
-                      slot={draft.ally.find((s) => s.player_id === a.player_id)}
-                      onChoose={(cid) => choose(a.player_id, cid)}
+        <section className="draft-center" aria-label="Conseils">
+          <div className="tabs draft-tabs" role="tablist" aria-label="Panneaux de la draft">
+            {tabs.map((v) => (
+              <button
+                key={v}
+                type="button"
+                role="tab"
+                id={`draft-tab-${v}`}
+                aria-selected={view === v}
+                aria-controls="draft-panel"
+                className={`tab ${view === v ? 'is-active' : ''}`}
+                onClick={() => setChosenView(v)}
+              >
+                {VIEW_LABEL[v]}
+              </button>
+            ))}
+          </div>
+          <div id="draft-panel" role="tabpanel" aria-labelledby={`draft-tab-${view}`} className="draft-panel">
+            {view !== 'board' && view !== 'scout' && (
+              <>
+                {engine.isPending && <div className="stack" aria-busy="true"><Skeleton height={64} /><Skeleton height={300} /></div>}
+                {engine.isError && <ErrorMessage error={engine.error} onRetry={() => engine.refetch()} />}
+                {adviceError && <ErrorMessage error={adviceError} />}
+              </>
+            )}
+            {view === 'game' && <InGamePanel draft={draft} profiles={active} statuses={enemyProfiles.statuses} />}
+            {view === 'picks' && advice && (
+              <>
+                <PickOrderCard items={advice.pick_order ?? []} />
+                {currentAdvice ? (
+                  <>
+                    <FriendTabs advice={friendAdvice} players={byId} slots={draft.ally} current={currentAdvice.player_id} onSelect={setChosenFriend} />
+                    <PickAdvicePanel
+                      advice={currentAdvice}
+                      player={byId.get(currentAdvice.player_id)}
+                      slot={slotOf(currentAdvice.player_id)}
+                      onChoose={(cid) => choose(currentAdvice.player_id, cid)}
                     />
-                  ))}
-                </div>
-              ))}
-              {!inGame && bansOpen && <BanAdviceCard bans={advice.bans} canBan={draft.ally_bans.length < MAX_BANS} onBan={(cid) => setBans('ally', [...draft.ally_bans, cid])} />}
-              {!inGame && <PredictionsCard predictions={advice.predictions ?? []} profiles={active} />}
-              {!inGame && <EnemyPlayersCard insights={advice.enemy_players ?? []} profiles={active} />}
-              <EnemyAnalysisCard analysis={advice.enemy} />
-            </>
-          )}
+                  </>
+                ) : (
+                  <EmptyState title="Aucun ami à conseiller">
+                    Attribue une case à un ami (menu « Coéquipier ») pour recevoir des propositions de champions.
+                  </EmptyState>
+                )}
+              </>
+            )}
+            {view === 'bans' && advice && (
+              <BanAdviceCard bans={advice.bans} canBan={draft.ally_bans.length < MAX_BANS} onBan={(cid) => setBans('ally', [...draft.ally_bans, cid])} />
+            )}
+            {view === 'enemy' && advice && (
+              <>
+                {!inGame && <PredictionsCard predictions={advice.predictions ?? []} profiles={active} />}
+                <EnemyAnalysisCard analysis={advice.enemy} />
+                {!inGame && <EnemyPlayersCard insights={advice.enemy_players ?? []} profiles={active} />}
+              </>
+            )}
+            {view === 'scout' && (
+              <>
+                <ScoutingPanel
+                  profiles={scouted}
+                  clash={clashProfiles(draft)}
+                  clashNotes={enemyProfiles.clashNotes}
+                  clientNotes={snap.liveFresh ? enemyNotes : []}
+                  statuses={enemyProfiles.statuses}
+                  insights={advice?.enemy_players ?? []}
+                  platforms={meta.data?.platforms ?? [platform]}
+                  defaultPlatform={platform}
+                  enabled={canFetchProfiles}
+                  onScout={enemyProfiles.scout}
+                  onRemove={enemyProfiles.removeScouted}
+                  onRetry={enemyProfiles.retry}
+                />
+                <OurClashCard clash={ourClash} players={friends} tournaments={clashTournaments} enabled={canFetchProfiles} />
+              </>
+            )}
+          </div>
         </section>
+
+        {(wide || view === 'board') && (
+          <EnemySide
+            slots={draft.enemy}
+            bans={draft.enemy_bans}
+            exclude={exclude}
+            coverage={snap.liveFresh ? snap.coverage : null}
+            h={h}
+            onSlot={setEnemy}
+            onBans={setSideBans('enemy')}
+          />
+        )}
       </div>
 
-      <CompanionHelp />
+      {snap.liveFresh ? (
+        <p className="hint">Les cases marquées <span className="dslot__client">Client</span> sont remplies par le programme compagnon : une modification à la main y sera remplacée à sa prochaine mise à jour.</p>
+      ) : <CompanionHelp />}
     </div>
   );
 }
@@ -322,7 +402,7 @@ export function DraftPage() {
     );
   }
   const names = playerIds.map((pid) => players.data?.find((p) => p.id === pid)?.game_name).filter(Boolean);
-  const title = team ? `Équipe « ${team.name} »` : `Draft de ${player!.game_name}`;
+  const title = team ? team.name : player!.game_name;
   const subtitle = team ? (names.length ? names.join(', ') : 'aucun joueur') : 'avec 4 coéquipiers';
   return <DraftView key={initial.id} initial={initial} title={title} subtitle={subtitle} players={players.data ?? []} />;
 }

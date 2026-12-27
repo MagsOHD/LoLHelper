@@ -6,6 +6,7 @@ import { useChampionMap, usePlayers, useSaved, useThemeLabels } from '../api/hoo
 import type { EnemyPick, MatchupPlan, Pick, Role } from '../api/types';
 import { ROLES } from '../api/types';
 import { ChampionAvatar } from '../components/ChampionAvatar';
+import { ChampionArt } from '../components/ChampionArt';
 import { ChampionPicker } from '../components/ChampionPicker';
 import { GamePlanDrawer } from '../components/GamePlanView';
 import { BulletList, Chip, EmptyState, ErrorMessage, Pips, RoleBadge, Skeleton, Spinner } from '../components/ui';
@@ -31,19 +32,19 @@ export function MatchupPlanView({ plan }: { plan: MatchupPlan }) {
   const name = (id: string) => champs.get(id)?.name ?? id;
   return (
     <div className="plan">
-      <div className="card card--enemy">
-        <h3 className="card__title">L’équipe adverse</h3>
-        <p className="plan__identity">{plan.enemy_identity}</p>
-        {plan.enemy_themes.length > 0 && (
-          <div className="chips">{plan.enemy_themes.map((t) => <Chip key={t} tone="red">{themeLabel(t)}</Chip>)}</div>
-        )}
-        <h4 className="sub">Leurs conditions de victoire</h4>
-        <BulletList items={plan.enemy_win_conditions} />
-      </div>
-
-      <div className="card card--ally">
-        <h3 className="card__title">Comment gagner</h3>
-        <BulletList items={plan.how_to_win} tone="green" />
+      <div className="two-cols">
+        <div className="card">
+          <h3 className="card__title">Comment gagner</h3>
+          <BulletList items={plan.how_to_win} tone="green" />
+        </div>
+        <div className="card">
+          <h3 className="card__title">Ce qu’ils veulent faire</h3>
+          <p className="plan__identity">{plan.enemy_identity}</p>
+          {plan.enemy_themes.length > 0 && (
+            <div className="chips">{plan.enemy_themes.map((t) => <Chip key={t} tone="red">{themeLabel(t)}</Chip>)}</div>
+          )}
+          <BulletList items={plan.enemy_win_conditions} tone="red" />
+        </div>
       </div>
 
       <div className="card">
@@ -107,6 +108,7 @@ export function MatchupPage() {
   const savedId = params.get('saved');
   const saved = useSaved();
   const players = usePlayers();
+  const champs = useChampionMap();
   const nav = (location.state ?? {}) as NavState;
   const id = useId();
 
@@ -146,7 +148,7 @@ export function MatchupPage() {
     <div className="page">
       <header className="page__head">
         <h1>Matchup</h1>
-        <p className="lead">Indique ta compo et celle d’en face : on te dit comment jouer contre eux.{label && <> Compo : <strong>{label}</strong>.</>}</p>
+        <p className="lead">{label ? <>Notre compo : <strong>{label}</strong>. Ajoute celle d’en face.</> : 'Indique votre compo et celle d’en face pour savoir comment la jouer.'}</p>
       </header>
 
       {savedId && saved.isPending && <Skeleton height={40} />}
@@ -159,14 +161,17 @@ export function MatchupPage() {
           if (canSubmit) matchup.mutate();
         }}
       >
-        <fieldset className="card card--ally vs-side">
-          <legend className="vs-side__title">Notre équipe</legend>
+        <fieldset className="vs-side vs-side--ally">
+          <legend className="vs-side__title">Nous</legend>
           <ul className="slots">
             {ROLES.map((r) => (
               <li key={r} className="slot">
-                <RoleBadge role={r} />
+                <label htmlFor={`${id}-ally-${r}`} className="slot__art"><ChampionArt champion={ally[r].champion_id ? champs.get(ally[r].champion_id) : undefined} id={ally[r].champion_id} /></label>
+                <RoleBadge role={r} compact />
                 <div className="slot__picker">
                   <ChampionPicker
+                    bare
+                    controlId={`${id}-ally-${r}`}
                     label={`Notre ${ROLE_LABEL[r]}`}
                     hideLabel
                     value={ally[r].champion_id}
@@ -174,7 +179,7 @@ export function MatchupPage() {
                     exclude={usedIds}
                     onSelect={(cid) => setAlly((a) => ({ ...a, [r]: { ...a[r], champion_id: cid } }))}
                     onClear={() => setAlly((a) => ({ ...a, [r]: { champion_id: null, player_id: null } }))}
-                    placeholder="Choisir…"
+                    placeholder={`${ROLE_LABEL[r]}…`}
                   />
                   {playerName(ally[r].player_id) && <span className="slot__player">Joué par {playerName(ally[r].player_id)}</span>}
                 </div>
@@ -186,14 +191,16 @@ export function MatchupPage() {
           )}
         </fieldset>
 
-        <fieldset className="card card--enemy vs-side">
-          <legend className="vs-side__title">Équipe adverse</legend>
+        <fieldset className="vs-side vs-side--enemy">
+          <legend className="vs-side__title">En face</legend>
           <ul className="slots">
             {enemy.map((e, i) => (
               <li key={i} className="slot slot--enemy">
-                <span className="slot__num" aria-hidden="true">{i + 1}</span>
+                <label htmlFor={`${id}-enemy-${i}`} className="slot__art"><ChampionArt champion={e.champion_id ? champs.get(e.champion_id) : undefined} id={e.champion_id} /></label>
                 <div className="slot__picker">
                   <ChampionPicker
+                    bare
+                    controlId={`${id}-enemy-${i}`}
                     label={`Adversaire ${i + 1}`}
                     hideLabel
                     value={e.champion_id}
@@ -201,7 +208,7 @@ export function MatchupPage() {
                     exclude={usedIds}
                     onSelect={(cid) => setEnemy((en) => en.map((x, j) => (j === i ? { ...x, champion_id: cid } : x)))}
                     onClear={() => setEnemy((en) => en.map((x, j) => (j === i ? { champion_id: null, role: '' } : x)))}
-                    placeholder="Champion adverse…"
+                    placeholder={`Adversaire ${i + 1}…`}
                   />
                 </div>
                 <label className="sr-only" htmlFor={`${id}-erole-${i}`}>Rôle de l’adversaire {i + 1}</label>
@@ -217,7 +224,7 @@ export function MatchupPage() {
               </li>
             ))}
           </ul>
-          <p className="hint">Le rôle est optionnel : il sera deviné s’il est vide.</p>
+          <p className="hint">Un rôle laissé vide est deviné.</p>
         </fieldset>
 
         <div className="vs-actions">
@@ -238,7 +245,7 @@ export function MatchupPage() {
         )}
         {matchup.data && !matchup.isPending && <MatchupPlanView plan={matchup.data} />}
         {!matchup.data && !matchup.isPending && !matchup.isError && (
-          <EmptyState title="Pas encore d’analyse" icon="⚔">
+          <EmptyState title="Pas encore d’analyse">
             Remplis les deux équipes puis lance l’analyse. Tu peux aussi partir d’une compo <Link to="/compositions">générée</Link> ou <Link to="/saved">sauvegardée</Link>.
           </EmptyState>
         )}

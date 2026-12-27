@@ -7,6 +7,8 @@ import type { ManualPoolEntry, Player, PlayerPreferences } from '../api/types';
 import { ROLES } from '../api/types';
 import { Avatar, ChampionAvatar } from '../components/ChampionAvatar';
 import { ChampionPicker } from '../components/ChampionPicker';
+import { ChampionArt } from '../components/ChampionArt';
+import { Icon } from '../components/icons';
 import { Bar, Chip, EmptyState, ErrorMessage, RoleBadge, Skeleton } from '../components/ui';
 import { formatDate, formatRank, ROLE_LABEL, ROLE_SHORT, SOURCE_LABEL } from '../lib/format';
 
@@ -33,7 +35,7 @@ function ChampionChipList({ ids, onRemove, tone }: { ids: string[]; onRemove: (i
           <li key={id} className={`champ-chip ${tone ? `champ-chip--${tone}` : ''}`}>
             <ChampionAvatar champion={c} id={id} size={24} />
             <span>{c?.name ?? id}</span>
-            <button type="button" className="icon-btn icon-btn--sm" onClick={() => onRemove(id)} aria-label={`Retirer ${c?.name ?? id}`}>×</button>
+            <button type="button" className="icon-btn icon-btn--sm" onClick={() => onRemove(id)} aria-label={`Retirer ${c?.name ?? id}`}><Icon name="close" size={16} /></button>
           </li>
         );
       })}
@@ -79,9 +81,9 @@ function PreferencesTab({ player }: { player: Player }) {
                 <RoleBadge role={r} />
                 <span className="role-order__label">{ROLE_LABEL[r]}</span>
                 <span className="role-order__btns">
-                  <button type="button" className="icon-btn" onClick={() => move(i, -1)} disabled={i === 0} aria-label={`Monter ${ROLE_LABEL[r]}`}>↑</button>
-                  <button type="button" className="icon-btn" onClick={() => move(i, 1)} disabled={i === draft.roles.length - 1} aria-label={`Descendre ${ROLE_LABEL[r]}`}>↓</button>
-                  <button type="button" className="icon-btn" onClick={() => set({ roles: draft.roles.filter((x) => x !== r) })} aria-label={`Retirer ${ROLE_LABEL[r]}`}>×</button>
+                  <button type="button" className="icon-btn" onClick={() => move(i, -1)} disabled={i === 0} aria-label={`Monter ${ROLE_LABEL[r]}`}><Icon name="up" size={16} /></button>
+                  <button type="button" className="icon-btn" onClick={() => move(i, 1)} disabled={i === draft.roles.length - 1} aria-label={`Descendre ${ROLE_LABEL[r]}`}><Icon name="down" size={16} /></button>
+                  <button type="button" className="icon-btn" onClick={() => set({ roles: draft.roles.filter((x) => x !== r) })} aria-label={`Retirer ${ROLE_LABEL[r]}`}><Icon name="close" size={16} /></button>
                 </span>
               </li>
             ))}
@@ -145,8 +147,8 @@ function PreferencesTab({ player }: { player: Player }) {
       </div>
 
       {update.isError && <ErrorMessage error={update.error} />}
-      <div className="sticky-actions">
-        {saved && !dirty && <span className="ok" role="status">Préférences enregistrées ✓</span>}
+      <div className={`sticky-actions ${dirty ? 'is-dirty' : ''}`}>
+        {saved && !dirty && <span className="ok" role="status">Préférences enregistrées</span>}
         {dirty && <span className="muted small">Modifications non enregistrées</span>}
         <button type="button" className="btn btn--ghost" onClick={() => setDraft(player.preferences)} disabled={!dirty || update.isPending}>Annuler</button>
         <button type="button" className="btn btn--primary" disabled={!dirty || update.isPending} onClick={() => update.mutate(draft, { onSuccess: () => setSaved(true) })}>
@@ -169,7 +171,7 @@ function PoolTab({ player }: { player: Player }) {
     <div className="stack-lg">
       <section className="card">
         <h3 className="card__title">Pool calculé</h3>
-        <p className="hint">Confort = à quel point le joueur maîtrise le champion · Envie = à quel point il a envie de le jouer.</p>
+        <p className="hint">Le confort mesure la maîtrise du champion, l’envie vient des préférences.</p>
         {player.pool.length === 0 ? (
           <EmptyState title="Pool vide">Ajoute des champions dans le pool manuel ci-dessous, ou indique des champions voulus dans les préférences.</EmptyState>
         ) : (
@@ -180,7 +182,7 @@ function PoolTab({ player }: { player: Player }) {
                 <li key={e.champion_id} className="pool-row">
                   <ChampionAvatar champion={c} id={e.champion_id} size={36} showName />
                   <div className="pool-row__bars">
-                    <div className="mini"><span>Confort</span><Bar value={e.comfort} label={`Confort ${Math.round(e.comfort * 100)} %`} tone="teal" showValue size="sm" /></div>
+                    <div className="mini"><span>Confort</span><Bar value={e.comfort} label={`Confort ${Math.round(e.comfort * 100)} %`} tone="green" showValue size="sm" /></div>
                     <div className="mini"><span>Envie</span><Bar value={e.desire} label={`Envie ${Math.round(e.desire * 100)} %`} tone="gold" showValue size="sm" /></div>
                   </div>
                   <div className="pool-row__src">
@@ -226,7 +228,7 @@ function PoolTab({ player }: { player: Player }) {
                     className="range"
                   />
                   <span className="manual-row__val">{Math.round(e.comfort * 100)}</span>
-                  <button type="button" className="icon-btn" onClick={() => setDraft((d) => d.filter((_, j) => j !== i))} aria-label={`Retirer ${c?.name ?? e.champion_id}`}>×</button>
+                  <button type="button" className="icon-btn" onClick={() => setDraft((d) => d.filter((_, j) => j !== i))} aria-label={`Retirer ${c?.name ?? e.champion_id}`}><Icon name="close" size={16} /></button>
                 </li>
               );
             })}
@@ -340,7 +342,7 @@ export function PlayerPage() {
     return (
       <div className="page">
         <ErrorMessage error={player.error} onRetry={() => player.refetch()} />
-        <Link to="/" className="btn btn--ghost">← Retour à l’équipe</Link>
+        <Link to="/" className="btn btn--ghost">Retour à l’équipe</Link>
       </div>
     );
   }
@@ -348,8 +350,9 @@ export function PlayerPage() {
   const canSync = Boolean(p.puuid || meta.data?.riot_configured);
   return (
     <div className="page">
-      <Link to="/" className="back">← Équipe</Link>
-      <header className="card player-head">
+      <Link to="/" className="back"><Icon name="back" size={16} /> Équipe</Link>
+      <header className="player-head">
+        {p.pool[0] && <ChampionArt id={p.pool[0].champion_id} className="player-head__art" />}
         <Avatar src={p.profile_icon_url} name={p.game_name} size={72} round />
         <div className="player-head__id">
           <h1>{p.game_name}<span className="tag">#{p.tag_line}</span></h1>

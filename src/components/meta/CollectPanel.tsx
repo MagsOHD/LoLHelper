@@ -72,7 +72,7 @@ export function KeyLimits({ limits }: { limits: RiotKeyLimits | null | undefined
   if (!limits) return null;
   return (
     <div className="collect__limits">
-      <p className="collect__limits-main"><span aria-hidden="true" className="collect__limits-icon">⏱</span>{formatKeyLimits(limits)}</p>
+      <p className="collect__limits-main">{formatKeyLimits(limits)}</p>
       <p className="hint">{formatKeyUsage(limits)}</p>
     </div>
   );

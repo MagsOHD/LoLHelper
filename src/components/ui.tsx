@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import type { Role } from '../api/types';
 import { ROLE_LABEL, ROLE_SHORT } from '../lib/format';
+import { RoleIcon } from './icons';
 
 export function Card({ children, className = '', as: Tag = 'section', ...rest }: {
   children: ReactNode;
@@ -32,7 +33,8 @@ export function Chip({ children, selected, onClick, title, tone, disabled }: {
 export function RoleBadge({ role, compact }: { role: Role; compact?: boolean }) {
   return (
     <span className={`role-badge role-badge--${role.toLowerCase()} ${compact ? 'role-badge--compact' : ''}`} title={ROLE_LABEL[role]}>
-      <span aria-hidden="true">{ROLE_SHORT[role]}</span>
+      <RoleIcon role={role} size={compact ? 16 : 18} />
+      {!compact && <span aria-hidden="true">{ROLE_SHORT[role]}</span>}
       <span className="sr-only">{ROLE_LABEL[role]}</span>
     </span>
   );
@@ -64,15 +66,13 @@ export function Bar({ value, label, tone = 'gold', showValue, size = 'md' }: {
   );
 }
 
-export function EmptyState({ title, children, action, icon = '✦' }: {
+export function EmptyState({ title, children, action }: {
   title: string;
   children?: ReactNode;
   action?: ReactNode;
-  icon?: string;
 }) {
   return (
     <div className="empty">
-      <div className="empty__icon" aria-hidden="true">{icon}</div>
       <p className="empty__title">{title}</p>
       {children && <div className="empty__text">{children}</div>}
       {action && <div className="empty__action">{action}</div>}

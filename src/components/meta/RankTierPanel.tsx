@@ -68,27 +68,20 @@ export function RankTierPanel({ tiers, hours, view, onView, choice, override, on
   const adviceTier = choice?.tier ?? null;
   const target = tiers.find((t) => t.target)?.target ?? 0;
   return (
-    <section className="card rtier" aria-labelledby={`${id}-title`}>
+    <section className="rtier" aria-labelledby={`${id}-title`}>
       <div className="rtier__head">
-        <h2 id={`${id}-title`} className="rtier__title">Niveaux</h2>
-        {hours && (
-          <p className={`rtier__window${hours.open ? ' is-open' : ''}`}>
-            <span aria-hidden="true" className="rtier__dot" />
-            {formatWindow(hours)}
-            <span className="rtier__window-state"> · {hours.open ? 'en cours de plage' : 'hors plage en ce moment'}</span>
-          </p>
-        )}
+        <h2 id={`${id}-title`} className="rtier__title">Niveau affiché</h2>
       </div>
       <fieldset className="fieldset">
-        <legend className="field__label">
-          Niveau affiché{target ? <span className="rtier__legend-hint"> — les {fmtInt(target)} dernières parties du patch par niveau</span> : null}
-        </legend>
+        <legend className="sr-only">Niveau affiché</legend>
         <div className="rtier__grid">
           {tiers.map((p) => (
             <TierOption key={p.tier} p={p} name={`${id}-view`} checked={view === p.tier} advice={adviceTier === p.tier} onSelect={onView} />
           ))}
         </div>
       </fieldset>
+      <details className="details">
+        <summary>Conseils basés sur le niveau {adviceTier ? tierLabel(adviceTier) : '…'}{override ? '' : ' (automatique)'}</summary>
       <div className="rtier__advice">
         <div className="field rtier__advice-field">
           <label className="field__label" htmlFor={`${id}-advice`}>Niveau utilisé pour les conseils</label>
@@ -108,8 +101,11 @@ export function RankTierPanel({ tiers, hours, view, onView, choice, override, on
           En automatique, la génération prend le rang solo médian des joueurs sélectionnés et la draft celui des amis de la draft
           (non classés ignorés). Un niveau avec moins de {TIER_ENOUGH_GAMES} parties cède la place au niveau voisin le plus fourni.
           Choix gardé sur cet appareil.
+          {target ? ` Chaque niveau garde les ${fmtInt(target)} dernières parties du patch.` : ''}
+          {hours ? ` ${formatWindow(hours)} (${hours.open ? 'en cours' : 'hors plage en ce moment'}).` : ''}
         </p>
       </div>
+      </details>
     </section>
   );
 }
