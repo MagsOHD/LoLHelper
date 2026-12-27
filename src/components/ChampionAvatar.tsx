@@ -1,12 +1,6 @@
 import { useState } from 'react';
 import type { ChampionInfo } from '../api/types';
-import { initials } from '../lib/format';
-
-function hueOf(s: string): number {
-  let h = 0;
-  for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) % 360;
-  return h;
-}
+import { hueOf, initials } from '../lib/format';
 
 /** Square portrait with initials fallback (images may be offline). */
 export function Avatar({ src, name, size = 40, round, className = '' }: {
@@ -22,11 +16,10 @@ export function Avatar({ src, name, size = 40, round, className = '' }: {
   if (src && !failed) {
     return <img className={cls} src={src} alt="" width={size} height={size} style={style} loading="lazy" onError={() => setFailed(true)} />;
   }
-  const hue = hueOf(name);
   return (
     <span
       className={`${cls} avatar--initials`}
-      style={{ ...style, background: `linear-gradient(135deg, hsl(${hue} 45% 38%), hsl(${(hue + 40) % 360} 50% 20%))` }}
+      style={{ ...style, ['--hue' as string]: hueOf(name) }}
       aria-hidden="true"
     >
       {initials(name)}

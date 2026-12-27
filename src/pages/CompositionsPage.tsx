@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useMutation } from '@tanstack/react-query';
 import { api } from '../api/client';
@@ -8,6 +8,8 @@ import { ROLES } from '../api/types';
 import { Avatar, ChampionAvatar } from '../components/ChampionAvatar';
 import { ChampionPicker } from '../components/ChampionPicker';
 import { CompositionCard } from '../components/CompositionCard';
+import { Icon } from '../components/icons';
+import { CompositionTabs } from '../components/CompositionTabs';
 import { GamePlanDrawer } from '../components/GamePlanView';
 import { PromptModal } from '../components/Modal';
 import { Chip, EmptyState, ErrorMessage, SkeletonCards, Spinner } from '../components/ui';
@@ -32,7 +34,7 @@ function ChampionMultiPicker({ label, ids, onChange, max }: { label: string; ids
             <li key={id} className="champ-chip">
               <ChampionAvatar champion={champs.get(id)} id={id} size={22} />
               <span>{champs.get(id)?.name ?? id}</span>
-              <button type="button" className="icon-btn icon-btn--sm" onClick={() => onChange(ids.filter((x) => x !== id))} aria-label={`Retirer ${champs.get(id)?.name ?? id}`}>×</button>
+              <button type="button" className="icon-btn icon-btn--sm" onClick={() => onChange(ids.filter((x) => x !== id))} aria-label={`Retirer ${champs.get(id)?.name ?? id}`}><Icon name="close" size={16} /></button>
             </li>
           ))}
         </ul>
@@ -75,6 +77,8 @@ export function CompositionsPage() {
   const [toSave, setToSave] = useState<CompositionSuggestion | null>(null);
   const [savedMsg, setSavedMsg] = useState<string | null>(null);
   const save = useSaveComposition();
+  const [themeKind, setThemeKind] = useState<'auto' | 'playstyle' | 'thematic'>('auto');
+  const resultsRef = useRef<HTMLElement>(null);
 
   // Resolve the default source once teams are loaded.
   useEffect(() => {
@@ -105,12 +109,21 @@ export function CompositionsPage() {
       };
       return api.generate({ player_ids: playerIds, options });
     },
+    // On a phone the results start below the form: bring them into view.
+    onSuccess: () => {
+      if (window.matchMedia('(max-width: 1023px)').matches) {
+        setTimeout(() => resultsRef.current?.scrollIntoView({ block: 'start' }), 0);
+      }
+    },
   });
 
   const playstyle = themes.data?.filter((t) => t.kind === 'playstyle') ?? [];
   const thematic = themes.data?.filter((t) => t.kind === 'thematic') ?? [];
   const selectedTheme = themes.data?.find((t) => t.key === theme);
   const loading = players.isPending || teams.isPending;
+  const kindThemes = themeKind === 'playstyle' ? playstyle : themeKind === 'thematic' ? thematic : [];
+  const constraints = Object.keys(roleAssign).filter((p) => playerIds.includes(p)).length
+    + Object.keys(locks).filter((p) => playerIds.includes(p)).length + bans.length + enemies.length;
 
   if (!loading && players.data && players.data.length === 0) {
     return (
@@ -127,15 +140,16 @@ export function CompositionsPage() {
     <div className="page">
       <header className="page__head">
         <h1>Compositions</h1>
-        <p className="lead">Choisis qui joue et un thème : on propose les meilleures compos selon ce que chacun sait et veut jouer.</p>
+        <CompositionTabs />
       </header>
 
       {(players.isError || teams.isError || themes.isError) && (
         <ErrorMessage error={players.error ?? teams.error ?? themes.error} onRetry={() => { players.refetch(); teams.refetch(); themes.refetch(); }} />
       )}
 
+      <div className="compose">
       <form
-        className="card stack-lg"
+        className="card stack-lg compose__form"
         onSubmit={(e) => {
           e.preventDefault();
           if (playerIds.length) generate.mutate();
@@ -191,35 +205,42 @@ export function CompositionsPage() {
           {themes.isPending ? (
             <span className="skeleton" style={{ height: 34, width: '100%' }} />
           ) : (
-            <div className="theme-groups">
-              <div className="chips">
-                <Chip selected={theme === null} onClick={() => setTheme(null)} tone="gold">★ Automatique (meilleures options)</Chip>
+            <div className="stack-sm">
+              <div className="segmented" role="group" aria-label="Famille de thèmes">
+                {([['auto', 'Auto'], ['playstyle', 'Style de jeu'], ['thematic', 'Fun']] as const).map(([k, label]) => (
+                  <button
+                    key={k}
+                    type="button"
+                    className={`segmented__btn ${themeKind === k ? 'is-on' : ''}`}
+                    aria-pressed={themeKind === k}
+                    onClick={() => {
+                      if (k === themeKind) return;
+                      setThemeKind(k);
+                      setTheme(null);
+                    }}
+                  >
+                    {label}
+                  </button>
+                ))}
               </div>
-              {playstyle.length > 0 && (
-                <div className="theme-group">
-                  <h3 className="theme-group__title">Styles de jeu</h3>
-                  <div className="chips">
-                    {playstyle.map((t) => <Chip key={t.key} selected={theme === t.key} onClick={() => setTheme(t.key)} title={t.description}>{t.label}</Chip>)}
-                  </div>
-                </div>
-              )}
-              {thematic.length > 0 && (
-                <div className="theme-group">
-                  <h3 className="theme-group__title">Thèmes fun</h3>
-                  <div className="chips">
-                    {thematic.map((t) => <Chip key={t.key} selected={theme === t.key} onClick={() => setTheme(t.key)} title={t.description}>{t.label}</Chip>)}
-                  </div>
+              {kindThemes.length > 0 && (
+                <div className="chips">
+                  {kindThemes.map((t) => <Chip key={t.key} selected={theme === t.key} onClick={() => setTheme(theme === t.key ? null : t.key)} title={t.description}>{t.label}</Chip>)}
                 </div>
               )}
               <p className="hint" aria-live="polite">
-                {selectedTheme ? selectedTheme.description : 'On teste tous les thèmes et on garde les meilleurs pour ton groupe.'}
+                {selectedTheme
+                  ? selectedTheme.description
+                  : themeKind === 'auto'
+                    ? 'On essaie tous les thèmes et on garde les meilleurs pour ton groupe.'
+                    : 'Choisis un thème, ou lance sans : on essaiera tous les thèmes.'}
               </p>
             </div>
           )}
         </fieldset>
 
         <details className="details advanced">
-          <summary>Options avancées</summary>
+          <summary>Contraintes{constraints > 0 ? ` (${constraints})` : ' et réglages'}</summary>
           <div className="stack-lg advanced__body">
             {selectedPlayers.length > 0 && (
               <div className="stack-sm">
@@ -299,15 +320,15 @@ export function CompositionsPage() {
           </div>
         </details>
 
-        <div className="row row--end">
+        <div className="stack-sm">
           {playerIds.length === 0 && !loading && <span className="muted small">Sélectionne au moins un joueur.</span>}
-          <button type="submit" className="btn btn--primary btn--lg" disabled={!playerIds.length || generate.isPending}>
-            {generate.isPending ? <><Spinner label="Génération" /> Génération…</> : 'Générer les compositions'}
+          <button type="submit" className="btn btn--primary btn--lg btn--block" disabled={!playerIds.length || generate.isPending}>
+            {generate.isPending ? <><Spinner label="Génération" /> Génération…</> : 'Générer les compos'}
           </button>
         </div>
       </form>
 
-      <section className="section" aria-live="polite" aria-busy={generate.isPending}>
+      <section className="section compose__results" ref={resultsRef} aria-label="Résultats" aria-live="polite" aria-busy={generate.isPending}>
         {generate.isError && <ErrorMessage error={generate.error} onRetry={() => generate.mutate()} />}
         {savedMsg && <p className="ok" role="status">{savedMsg} <Link to="/saved">Voir les sauvegardées</Link></p>}
         {generate.isPending && <SkeletonCards count={2} height={320} />}
@@ -326,7 +347,7 @@ export function CompositionsPage() {
                 champions={champs}
                 players={playerMap}
                 onPlan={() => {
-                  setPlanTitle(`Plan de jeu · ${s.theme_label}`);
+                  setPlanTitle(`Plan de jeu : ${s.theme_label}`);
                   setPlanPicks(toPicks(s));
                 }}
                 onMatchup={() => navigate('/matchup', { state: { ally: toPicks(s), enemy: enemies, label: s.theme_label } })}
@@ -339,9 +360,10 @@ export function CompositionsPage() {
           </div>
         )}
         {!generate.data && !generate.isPending && !generate.isError && (
-          <EmptyState title="Prêt à composer" icon="⚔">Choisis tes joueurs et un thème, puis clique sur « Générer les compositions ».</EmptyState>
+          <EmptyState title="Vos compos s’afficheront ici">Choisis qui joue, garde le thème automatique ou fixe un style, puis lance la génération.</EmptyState>
         )}
       </section>
+      </div>
 
       <GamePlanDrawer picks={planPicks} title={planTitle} onClose={() => setPlanPicks(null)} />
       <PromptModal

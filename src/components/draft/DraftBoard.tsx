@@ -6,7 +6,9 @@ import type { DraftAllySlot, DraftEnemySlot, Player, Role } from '../../api/type
 import { ROLES } from '../../api/types';
 import { ROLE_SHORT } from '../../lib/format';
 import { ChampionAvatar } from '../ChampionAvatar';
+import { ChampionArt } from '../ChampionArt';
 import { ChampionPicker } from '../ChampionPicker';
+import { Icon } from '../icons';
 
 export interface SlotHandlers {
   hold(path: string): void;
@@ -56,42 +58,38 @@ function ClientBadge() {
   return <span className="dslot__client" title="Rempli par le programme compagnon">Client</span>;
 }
 
-export function AllySlotRow({ index, slot, friends, exclude, covered, h, onChange, onPlayer }: {
+export function AllySlotRow({ index, slot, friends, exclude, covered, current, h, onChange, onPlayer, onFocusPlayer }: {
   index: number;
   slot: DraftAllySlot;
   /** Friends that may be assigned to a slot. */
   friends: Player[];
   exclude: string[];
   covered: boolean;
+  /** The advice panel is showing this slot's friend. */
+  current: boolean;
   h: SlotHandlers;
   onChange: (slot: DraftAllySlot) => void;
   onPlayer: (playerId: string | null) => void;
+  onFocusPlayer: (playerId: string) => void;
 }) {
   const id = useId();
   const champs = useChampionMap();
   const friend = friends.find((f) => f.id === slot.player_id);
   const who = friend?.game_name ?? 'Coéquipier';
   const state = !slot.champion_id ? 'empty' : slot.locked ? 'locked' : 'hover';
-  const champName = slot.champion_id ? champs.get(slot.champion_id)?.name ?? slot.champion_id : '';
+  const champ = slot.champion_id ? champs.get(slot.champion_id) : undefined;
+  const champName = slot.champion_id ? champ?.name ?? slot.champion_id : '';
   return (
-    <li className={`dslot dslot--ally dslot--${state} ${friend ? 'dslot--friend' : ''}`}>
-      <div className="dslot__top">
-        <label className="sr-only" htmlFor={`${id}-who`}>Joueur de la case {index + 1}</label>
-        <select
-          id={`${id}-who`}
-          className={`dslot__who ${friend ? 'is-friend' : ''}`}
-          value={slot.player_id ?? ''}
-          onChange={(e) => onPlayer(e.target.value || null)}
-        >
-          <option value="">Coéquipier</option>
-          {friends.map((f) => <option key={f.id} value={f.id}>{f.game_name}</option>)}
-        </select>
-        {covered && <ClientBadge />}
-        <RoleSelect id={`${id}-role`} label={`Rôle de ${who}`} value={slot.role} onChange={(role) => onChange({ ...slot, role })} />
-      </div>
-      <div className="dslot__main">
+    <li
+      className={`dslot dslot--ally dslot--${state} ${current ? 'is-current' : ''}`}
+      onFocusCapture={() => { if (friend) onFocusPlayer(friend.id); }}
+    >
+      <label htmlFor={`${id}-champ`} className="dslot__art"><ChampionArt champion={champ} id={slot.champion_id} dimmed={state === 'hover'} /></label>
+      <div className="dslot__body">
         <Hold path={`ally.${index}`} h={h} className="dslot__picker">
           <ChampionPicker
+            bare
+            controlId={`${id}-champ`}
             label={`Champion de ${who}`}
             hideLabel
             value={slot.champion_id ?? null}
@@ -102,18 +100,33 @@ export function AllySlotRow({ index, slot, friends, exclude, covered, h, onChang
             placeholder="Choisir…"
           />
         </Hold>
+        <div className="dslot__meta">
+          <label className="sr-only" htmlFor={`${id}-who`}>Joueur de la case {index + 1}</label>
+          <select
+            id={`${id}-who`}
+            className={`dslot__who ${friend ? 'is-friend' : ''}`}
+            value={slot.player_id ?? ''}
+            onChange={(e) => onPlayer(e.target.value || null)}
+          >
+            <option value="">Coéquipier</option>
+            {friends.map((f) => <option key={f.id} value={f.id}>{f.game_name}</option>)}
+          </select>
+          <RoleSelect id={`${id}-role`} label={`Rôle de ${who}`} value={slot.role} onChange={(role) => onChange({ ...slot, role })} />
+          {covered && <ClientBadge />}
+        </div>
+      </div>
+      {slot.champion_id && (
         <button
           type="button"
           className={`lock-btn ${slot.locked ? 'is-on' : ''}`}
           aria-pressed={slot.locked}
-          disabled={!slot.champion_id}
           onClick={() => onChange({ ...slot, locked: !slot.locked })}
-          aria-label={slot.locked ? `${champName} verrouillé pour ${who} : repasser en survol` : `Verrouiller ${champName || 'le champion'} pour ${who}`}
+          title={slot.locked ? 'Verrouillé. Cliquer pour repasser en survol.' : 'En survol. Cliquer pour verrouiller.'}
+          aria-label={slot.locked ? `${champName} verrouillé pour ${who} : repasser en survol` : `Verrouiller ${champName} pour ${who}`}
         >
-          <span aria-hidden="true">{slot.locked ? '🔒' : '◌'}</span>
-          <span className="lock-btn__txt">{slot.locked ? 'Verrouillé' : 'Survol'}</span>
+          <Icon name={slot.locked ? 'lock' : 'unlock'} />
         </button>
-      </div>
+      )}
     </li>
   );
 }
@@ -127,25 +140,30 @@ export function EnemySlotRow({ index, slot, exclude, covered, h, onChange }: {
   onChange: (slot: DraftEnemySlot) => void;
 }) {
   const id = useId();
+  const champs = useChampionMap();
   return (
     <li className={`dslot dslot--enemy dslot--${slot.champion_id ? 'locked' : 'empty'}`}>
-      <span className={`slot__num ${covered ? 'slot__num--client' : ''}`} title={covered ? 'Rempli par le programme compagnon' : undefined}>
-        <span aria-hidden="true">{index + 1}</span>
-        {covered && <span className="sr-only">Rempli par le client</span>}
-      </span>
-      <Hold path={`enemy.${index}`} h={h} className="dslot__picker">
-        <ChampionPicker
-          label={`Champion adverse ${index + 1}`}
-          hideLabel
-          value={slot.champion_id ?? null}
-          role={slot.role ?? null}
-          exclude={exclude}
-          onSelect={(cid) => onChange({ ...slot, champion_id: cid, locked: true })}
-          onClear={() => onChange({ champion_id: null, role: slot.role ?? null, locked: false })}
-          placeholder="Adversaire…"
-        />
-      </Hold>
-      <RoleSelect id={`${id}-role`} label={`Rôle de l’adversaire ${index + 1} (optionnel)`} value={slot.role} onChange={(role) => onChange({ ...slot, role })} />
+      <label htmlFor={`${id}-champ`} className="dslot__art"><ChampionArt champion={slot.champion_id ? champs.get(slot.champion_id) : undefined} id={slot.champion_id} /></label>
+      <div className="dslot__body">
+        <Hold path={`enemy.${index}`} h={h} className="dslot__picker">
+          <ChampionPicker
+            bare
+            controlId={`${id}-champ`}
+            label={`Champion adverse ${index + 1}`}
+            hideLabel
+            value={slot.champion_id ?? null}
+            role={slot.role ?? null}
+            exclude={exclude}
+            onSelect={(cid) => onChange({ ...slot, champion_id: cid, locked: true })}
+            onClear={() => onChange({ champion_id: null, role: slot.role ?? null, locked: false })}
+            placeholder={`Adversaire ${index + 1}…`}
+          />
+        </Hold>
+        <div className="dslot__meta">
+          <RoleSelect id={`${id}-role`} label={`Rôle de l’adversaire ${index + 1} (optionnel)`} value={slot.role} onChange={(role) => onChange({ ...slot, role })} />
+          {covered && <ClientBadge />}
+        </div>
+      </div>
     </li>
   );
 }
@@ -163,92 +181,106 @@ export function BansRow({ side, bans, exclude, covered, h, onChange }: {
   return (
     <div className={`bans bans--${side}`}>
       <div className="bans__head">
-        <span className="bans__label">{label} <span className="muted">({bans.length}/{MAX_BANS})</span></span>
+        <span className="bans__label">{label}</span>
+        <span className="muted small">{bans.length}/{MAX_BANS}</span>
         {covered && <ClientBadge />}
       </div>
-      <ul className="bans__list" aria-label={label}>
-        {bans.map((cid) => {
-          const name = champs.get(cid)?.name ?? cid;
-          return (
-            <li key={cid} className="ban-chip">
-              <ChampionAvatar champion={champs.get(cid)} id={cid} size={26} />
-              <span className="ban-chip__name">{name}</span>
-              <button type="button" className="icon-btn icon-btn--sm" onClick={() => onChange(bans.filter((b) => b !== cid))} aria-label={`Retirer le ban ${name}`}>×</button>
-            </li>
-          );
-        })}
-      </ul>
-      {bans.length < MAX_BANS && (
-        <Hold path={`${side}_bans`} h={h} className="bans__add">
-          <ChampionPicker
-            label={side === 'ally' ? 'Ajouter un de nos bans' : 'Ajouter un de leurs bans'}
-            hideLabel
-            exclude={exclude}
-            showRoleFilter={false}
-            onSelect={(cid) => onChange([...bans, cid].slice(0, MAX_BANS))}
-            placeholder="+ Ban…"
-          />
-        </Hold>
-      )}
+      <div className="bans__row">
+        <ul className="bans__list" aria-label={label}>
+          {bans.map((cid) => {
+            const name = champs.get(cid)?.name ?? cid;
+            return (
+              <li key={cid}>
+                <button type="button" className="ban" onClick={() => onChange(bans.filter((b) => b !== cid))} title={`${name} : retirer ce ban`} aria-label={`Retirer le ban ${name}`}>
+                  <ChampionAvatar champion={champs.get(cid)} id={cid} size={40} />
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+        {bans.length < MAX_BANS && (
+          <Hold path={`${side}_bans`} h={h} className="bans__add">
+            <ChampionPicker
+              label={side === 'ally' ? 'Ajouter un de nos bans' : 'Ajouter un de leurs bans'}
+              hideLabel
+              exclude={exclude}
+              onSelect={(cid) => onChange([...bans, cid].slice(0, MAX_BANS))}
+              placeholder="+ Ban"
+            />
+          </Hold>
+        )}
+      </div>
     </div>
   );
 }
 
-export function DraftBoard({ ally, enemy, allyBans, enemyBans, friends, exclude, coverage, h, onAlly, onAllyPlayer, onEnemy, onBans }: {
-  ally: DraftAllySlot[];
-  enemy: DraftEnemySlot[];
-  allyBans: string[];
-  enemyBans: string[];
+const without = (exclude: string[], cid: string | null | undefined) => (cid ? exclude.filter((x) => x !== cid) : exclude);
+
+export function AllySide({ slots, bans, friends, exclude, coverage, currentPlayer, h, onSlot, onPlayer, onBans, onFocusPlayer }: {
+  slots: DraftAllySlot[];
+  bans: string[];
   friends: Player[];
   exclude: string[];
   coverage: Coverage | null;
+  currentPlayer: string | null;
   h: SlotHandlers;
-  onAlly: (i: number, slot: DraftAllySlot) => void;
-  onAllyPlayer: (i: number, playerId: string | null) => void;
-  onEnemy: (i: number, slot: DraftEnemySlot) => void;
-  onBans: (side: 'ally' | 'enemy', bans: string[]) => void;
+  onSlot: (i: number, slot: DraftAllySlot) => void;
+  onPlayer: (i: number, playerId: string | null) => void;
+  onBans: (bans: string[]) => void;
+  onFocusPlayer: (playerId: string) => void;
 }) {
-  const without = (cid: string | null | undefined) => (cid ? exclude.filter((x) => x !== cid) : exclude);
   return (
-    <div className="draft-board">
-      <section className="card card--ally draft-side" aria-labelledby="draft-allies">
-        <h2 id="draft-allies" className="draft-side__title">Alliés</h2>
-        <BansRow side="ally" bans={allyBans} exclude={exclude} covered={!!coverage?.bans} h={h} onChange={(b) => onBans('ally', b)} />
-        <ul className="dslots">
-          {ally.map((s, i) => (
-            <AllySlotRow
-              key={i}
-              index={i}
-              slot={s}
-              friends={friends}
-              exclude={without(s.champion_id)}
-              covered={!!coverage?.ally[i]}
-              h={h}
-              onChange={(slot) => onAlly(i, slot)}
-              onPlayer={(pid) => onAllyPlayer(i, pid)}
-            />
-          ))}
-        </ul>
-      </section>
-      <section className="card card--enemy draft-side" aria-labelledby="draft-enemies">
-        <h2 id="draft-enemies" className="draft-side__title">Ennemis</h2>
-        <BansRow side="enemy" bans={enemyBans} exclude={exclude} covered={!!coverage?.bans} h={h} onChange={(b) => onBans('enemy', b)} />
-        <ul className="dslots">
-          {enemy.map((s, i) => (
-            <EnemySlotRow
-              key={i}
-              index={i}
-              slot={s}
-              exclude={without(s.champion_id)}
-              covered={!!coverage?.enemy[i]}
-              h={h}
-              onChange={(slot) => onEnemy(i, slot)}
-            />
-          ))}
-        </ul>
-        <p className="hint">Rôles adverses optionnels : ils sont devinés s’ils sont vides.</p>
-      </section>
-    </div>
+    <section className="draft-side draft-side--ally" aria-labelledby="draft-allies">
+      <h2 id="draft-allies" className="draft-side__title">Nous</h2>
+      <BansRow side="ally" bans={bans} exclude={exclude} covered={!!coverage?.bans} h={h} onChange={onBans} />
+      <ul className="dslots">
+        {slots.map((s, i) => (
+          <AllySlotRow
+            key={i}
+            index={i}
+            slot={s}
+            friends={friends}
+            exclude={without(exclude, s.champion_id)}
+            covered={!!coverage?.ally[i]}
+            current={!!s.player_id && s.player_id === currentPlayer}
+            h={h}
+            onChange={(slot) => onSlot(i, slot)}
+            onPlayer={(pid) => onPlayer(i, pid)}
+            onFocusPlayer={onFocusPlayer}
+          />
+        ))}
+      </ul>
+    </section>
   );
 }
 
+export function EnemySide({ slots, bans, exclude, coverage, h, onSlot, onBans }: {
+  slots: DraftEnemySlot[];
+  bans: string[];
+  exclude: string[];
+  coverage: Coverage | null;
+  h: SlotHandlers;
+  onSlot: (i: number, slot: DraftEnemySlot) => void;
+  onBans: (bans: string[]) => void;
+}) {
+  return (
+    <section className="draft-side draft-side--enemy" aria-labelledby="draft-enemies">
+      <h2 id="draft-enemies" className="draft-side__title">En face</h2>
+      <BansRow side="enemy" bans={bans} exclude={exclude} covered={!!coverage?.bans} h={h} onChange={onBans} />
+      <ul className="dslots">
+        {slots.map((s, i) => (
+          <EnemySlotRow
+            key={i}
+            index={i}
+            slot={s}
+            exclude={without(exclude, s.champion_id)}
+            covered={!!coverage?.enemy[i]}
+            h={h}
+            onChange={(slot) => onSlot(i, slot)}
+          />
+        ))}
+      </ul>
+      <p className="hint">Un rôle laissé vide est deviné.</p>
+    </section>
+  );
+}

@@ -1,17 +1,7 @@
 import type { ChampionInfo, CompositionSuggestion, Player } from '../api/types';
-import { riotId } from '../lib/format';
-import { ChampionAvatar } from './ChampionAvatar';
+import { ROLES } from '../api/types';
+import { Lineup } from './Lineup';
 import { Bar, BulletList, RoleBadge } from './ui';
-
-function ScoreRing({ score }: { score: number }) {
-  const v = Math.max(0, Math.min(100, score));
-  return (
-    <div className="score" role="img" aria-label={`Score ${Math.round(v)} sur 100`} style={{ ['--p' as string]: `${v}` }}>
-      <span className="score__num">{Math.round(v)}</span>
-      <span className="score__max">/100</span>
-    </div>
-  );
-}
 
 export function CompositionCard({ suggestion, champions, players, rank, onPlan, onMatchup, onSave }: {
   suggestion: CompositionSuggestion;
@@ -23,72 +13,70 @@ export function CompositionCard({ suggestion, champions, players, rank, onPlan, 
   onSave: () => void;
 }) {
   const b = suggestion.breakdown;
-  const breakdown: [string, number | null | undefined][] = [
+  const breakdown = ([
     ['Confort', b.comfort],
     ['Envie', b.desire],
     ['Thème', b.theme_fit],
     ['Équilibre', b.balance],
     ['Contre', b.counter],
     ['Méta', b.meta],
-  ];
+  ] as [string, number | null | undefined][]).filter((x): x is [string, number] => x[1] !== null && x[1] !== undefined);
+  const picks = [...suggestion.picks].sort((x, y) => ROLES.indexOf(x.role) - ROLES.indexOf(y.role));
+  const score = Math.round(Math.max(0, Math.min(100, suggestion.score)));
   return (
-    <article className="card comp" aria-labelledby={`comp-${rank}`}>
+    <article className={`comp ${rank === 1 ? 'comp--first' : ''}`} aria-labelledby={`comp-${rank}`}>
       <header className="comp__head">
-        <div className="comp__title">
-          <span className="comp__rank">#{rank}</span>
-          <h3 id={`comp-${rank}`}>{suggestion.theme_label}</h3>
-        </div>
-        <ScoreRing score={suggestion.score} />
+        <h3 id={`comp-${rank}`}>{suggestion.theme_label}</h3>
+        <span className="comp__score" role="img" aria-label={`Score ${score} sur 100`}>{score}</span>
       </header>
 
-      <dl className="breakdown">
-        {breakdown.filter(([, v]) => v !== null && v !== undefined).map(([label, v]) => (
-          <div key={label} className="breakdown__item">
-            <dt>{label}</dt>
-            <dd>
-              <Bar value={(v as number) / 100} label={`${label} : ${Math.round(v as number)} sur 100`} size="sm" tone={label === 'Contre' ? 'red' : label === 'Méta' ? 'teal' : 'blue'} />
-              <span className="breakdown__val">{Math.round(v as number)}</span>
-            </dd>
+      <Lineup
+        size={rank === 1 ? 'lg' : 'md'}
+        champions={champions}
+        picks={picks.map((p) => ({ role: p.role, champion_id: p.champion_id, player: p.player_id ? players.get(p.player_id)?.game_name : null }))}
+      />
+
+      <div className="comp__body">
+        {(suggestion.strengths.length > 0 || suggestion.warnings.length > 0) && (
+          <div className="comp__notes">
+            {suggestion.strengths.length > 0 && <BulletList items={suggestion.strengths} tone="green" />}
+            {suggestion.warnings.length > 0 && <BulletList items={suggestion.warnings} tone="amber" />}
           </div>
-        ))}
-      </dl>
+        )}
 
-      <ul className="picks">
-        {suggestion.picks.map((p) => {
-          const c = champions.get(p.champion_id);
-          const pl = p.player_id ? players.get(p.player_id) : undefined;
-          return (
-            <li key={`${p.role}-${p.champion_id}`} className="pick">
-              <RoleBadge role={p.role} />
-              <ChampionAvatar champion={c} id={p.champion_id} size={40} />
-              <div className="pick__main">
-                <div className="pick__names">
-                  <strong>{c?.name ?? p.champion_id}</strong>
-                  {pl && <span className="pick__player" title={riotId(pl)}>{pl.game_name}</span>}
+        <details className="details comp__why" open={rank === 1}>
+          <summary>Pourquoi cette compo</summary>
+          <dl className="breakdown">
+            {breakdown.map(([label, v]) => (
+              <div key={label} className="breakdown__item">
+                <dt>{label}</dt>
+                <dd>
+                  <span className="breakdown__val">{Math.round(v)}</span>
+                  <Bar value={v / 100} label={`${label} : ${Math.round(v)} sur 100`} size="sm" />
+                </dd>
+              </div>
+            ))}
+          </dl>
+          <ul className="reasons">
+            {picks.map((p) => (
+              <li key={`${p.role}-${p.champion_id}`} className="reason">
+                <RoleBadge role={p.role} compact />
+                <div>
+                  <strong>{champions.get(p.champion_id)?.name ?? p.champion_id}</strong>
+                  <span className="muted small"> confort {Math.round(p.comfort * 100)}, envie {Math.round(p.desire * 100)}</span>
+                  {p.reasons.length > 0 && <p className="small reason__text">{p.reasons.join('. ')}</p>}
                 </div>
-                {p.reasons.length > 0 && <p className="pick__reasons">{p.reasons.join(' · ')}</p>}
-              </div>
-              <div className="pick__bars">
-                <div className="mini"><span>Confort</span><Bar value={p.comfort} label={`Confort ${Math.round(p.comfort * 100)} %`} size="sm" tone="teal" /></div>
-                <div className="mini"><span>Envie</span><Bar value={p.desire} label={`Envie ${Math.round(p.desire * 100)} %`} size="sm" tone="gold" /></div>
-              </div>
-            </li>
-          );
-        })}
-      </ul>
+              </li>
+            ))}
+          </ul>
+        </details>
 
-      {(suggestion.strengths.length > 0 || suggestion.warnings.length > 0) && (
-        <div className="comp__notes">
-          {suggestion.strengths.length > 0 && <BulletList items={suggestion.strengths} tone="green" />}
-          {suggestion.warnings.length > 0 && <BulletList items={suggestion.warnings} tone="amber" />}
-        </div>
-      )}
-
-      <footer className="comp__actions">
-        <button type="button" className="btn btn--primary btn--sm" onClick={onPlan}>Plan de jeu</button>
-        <button type="button" className="btn btn--ghost btn--sm" onClick={onMatchup}>Contre une équipe…</button>
-        <button type="button" className="btn btn--ghost btn--sm" onClick={onSave}>Sauvegarder</button>
-      </footer>
+        <footer className="comp__actions">
+          <button type="button" className={`btn btn--sm ${rank === 1 ? 'btn--primary' : ''}`} onClick={onPlan}>Plan de jeu</button>
+          <button type="button" className="btn btn--ghost btn--sm" onClick={onMatchup}>Contre une équipe</button>
+          <button type="button" className="btn btn--ghost btn--sm" onClick={onSave}>Sauvegarder</button>
+        </footer>
+      </div>
     </article>
   );
 }

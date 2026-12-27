@@ -67,10 +67,11 @@ export function MetaPage() {
     <div className="page meta-page">
       <header className="meta-head">
         <div className="meta-head__title">
-          <h1>Méta par niveau</h1>
+          <h1>Méta{shownTier ? ` ${tierLabel(shownTier)}` : ''}</h1>
           <p className="lead">
-            Dernières parties classées solo de votre serveur{platform ? ` (${platform})` : ''}, du Fer au Master+, sur le patch en cours.
-            Le niveau de vos amis guide la génération des compositions et la draft.
+            {meta
+              ? `${fmtInt(meta.games)} parties classées solo${platform ? ` sur ${platform}` : ''}, patch ${meta.patch || '?'}, mises à jour le ${formatDate(meta.updated_at)}.`
+              : `Parties classées solo récentes de votre serveur${platform ? ` (${platform})` : ''}, du Fer au Master+.`}
           </p>
         </div>
         {options.length > 1 && (
@@ -105,17 +106,6 @@ export function MetaPage() {
       )}
       {!tiers.length && hours && <p className="hint">{formatWindow(hours)}.</p>}
 
-      {loading ? (
-        <div className="kpis" aria-busy="true"><Skeleton height={54} /></div>
-      ) : meta && (
-        <dl className="kpis">
-          {shownTier && <div className="kpi"><dt>Niveau</dt><dd>{tierLabel(shownTier)}</dd></div>}
-          <div className="kpi"><dt>Patch</dt><dd>{meta.patch || '—'}</dd></div>
-          <div className="kpi"><dt>Parties</dt><dd>{fmtInt(meta.games)}</dd></div>
-          <div className="kpi"><dt>Mise à jour</dt><dd>{formatDate(meta.updated_at)}</dd></div>
-          {platform && <div className="kpi"><dt>Serveur</dt><dd>{platform}</dd></div>}
-        </dl>
-      )}
       {meta && meta.games < META_MIN_GAMES && (
         <p className="notice">
           Seulement {fmtInt(meta.games)} parties{shownTier ? ` en ${tierLabel(shownTier)}` : ''} sur ce patch : la génération et la draft
@@ -129,6 +119,26 @@ export function MetaPage() {
         <p className="notice">Niveau {tierLabel(viewTier)} affiché : les conseils utilisent {tierLabel(choice.tier)}.</p>
       )}
 
+      {stats.isError ? (
+        <ErrorMessage error={stats.error} onRetry={() => void stats.refetch()} />
+      ) : loading ? (
+        <div className="stack" aria-busy="true" aria-label="Chargement de la méta…">
+          <Skeleton height={40} />
+          <Skeleton height={320} />
+        </div>
+      ) : !meta ? (
+        <EmptyState title={viewTier ? `Pas encore de méta ${tierLabel(viewTier)}` : 'Pas encore de méta collectée'}>
+          <p>
+            Le serveur lit chaque heure{hours ? ` entre ${hours.start} h et ${hours.end} h` : ''} (tâche cron) les parties classées
+            récentes de joueurs de chaque niveau, du Fer au Master+, et garde les dernières de chaque niveau pour le patch en cours.
+            Tu peux aussi lancer la collecte à la main avec le mot de passe administrateur dans « Mettre à jour la méta » ci-dessous.
+          </p>
+          <p className="muted small">Comptez quelques passes avant d’avoir des chiffres : les limites de l’API Riot imposent un rythme lent.</p>
+        </EmptyState>
+      ) : (
+        <TierTable meta={meta} champs={champs} onOpen={(cid, role) => setOpen({ id: cid, role })} />
+      )}
+
       <CollectPanel
         status={status.data}
         statusError={status.error}
@@ -138,26 +148,6 @@ export function MetaPage() {
         onRetryStatus={() => void status.refetch()}
         keyLimits={keyLimits.data}
       />
-
-      {stats.isError ? (
-        <ErrorMessage error={stats.error} onRetry={() => void stats.refetch()} />
-      ) : loading ? (
-        <div className="stack" aria-busy="true" aria-label="Chargement de la méta…">
-          <Skeleton height={40} />
-          <Skeleton height={320} />
-        </div>
-      ) : !meta ? (
-        <EmptyState icon="◆" title={viewTier ? `Pas encore de méta ${tierLabel(viewTier)}` : 'Pas encore de méta collectée'}>
-          <p>
-            Le serveur lit chaque heure{hours ? ` entre ${hours.start} h et ${hours.end} h` : ''} (tâche cron) les parties classées
-            récentes de joueurs de chaque niveau, du Fer au Master+, et garde les dernières de chaque niveau pour le patch en cours.
-            Tu peux aussi lancer la collecte à la main avec le mot de passe administrateur dans « Mettre à jour la méta » ci-dessus.
-          </p>
-          <p className="muted small">Comptez quelques passes avant d’avoir des chiffres : les limites de l’API Riot imposent un rythme lent.</p>
-        </EmptyState>
-      ) : (
-        <TierTable meta={meta} champs={champs} onOpen={(cid, role) => setOpen({ id: cid, role })} />
-      )}
 
       {meta && (
         <ChampionMetaDrawer

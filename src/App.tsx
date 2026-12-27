@@ -1,5 +1,5 @@
-import { NavLink, Route, Routes, Link } from 'react-router-dom';
-import { useMemo } from 'react';
+import { Route, Routes, Link, useLocation, useNavigationType } from 'react-router-dom';
+import { useLayoutEffect, useMemo } from 'react';
 import { useMeta, usePlayers } from './api/hooks';
 import { getPassword, MOCK_MODE } from './api/client';
 import type { Meta } from './api/types';
@@ -10,24 +10,33 @@ import { CompositionsPage } from './pages/CompositionsPage';
 import { MatchupPage } from './pages/MatchupPage';
 import { SavedPage } from './pages/SavedPage';
 import { DraftPage } from './pages/DraftPage';
+import { DraftHomePage } from './pages/DraftHomePage';
 import { MetaPage } from './pages/MetaPage';
 import { useAdviceTier, useMetaCollectorBridge, useMetaStatus } from './api/metaHooks';
 import { EmptyState } from './components/ui';
 import { PasswordGate } from './components/PasswordGate';
+import { Icon, type IconName } from './components/icons';
 
-const NAV: { to: string; label: string; short?: string; end?: boolean }[] = [
-  { to: '/', label: 'Équipe', end: true },
-  { to: '/compositions', label: 'Compositions', short: 'Compos' },
-  { to: '/matchup', label: 'Matchup' },
-  { to: '/saved', label: 'Sauvegardées', short: 'Sauvées' },
-  { to: '/meta', label: 'Méta' },
+/** `also`: other paths that belong to the same entry (saved compositions, player profiles). */
+const NAV: { to: string; label: string; icon: IconName; also?: string }[] = [
+  { to: '/', label: 'Équipe', icon: 'team', also: '/players' },
+  { to: '/draft', label: 'Draft', icon: 'draft' },
+  { to: '/compositions', label: 'Compos', icon: 'compos', also: '/saved' },
+  { to: '/matchup', label: 'Matchup', icon: 'matchup' },
+  { to: '/meta', label: 'Méta', icon: 'meta' },
 ];
+
+function isCurrent(path: string, item: { to: string; also?: string }): boolean {
+  const under = (base: string) => path === base || path.startsWith(`${base}/`);
+  return (item.to === '/' ? path === '/' : under(item.to)) || Boolean(item.also && under(item.also));
+}
 
 function Logo() {
   return (
-    <svg width="26" height="26" viewBox="0 0 32 32" aria-hidden="true">
-      <path d="M16 3l11 6.5v13L16 29 5 22.5v-13z" fill="none" stroke="var(--gold)" strokeWidth="2.2" />
-      <circle cx="16" cy="16" r="4.2" fill="var(--teal)" />
+    <svg width="34" height="22" viewBox="0 0 34 22" aria-hidden="true">
+      {[0, 1, 2, 3, 4].map((i) => (
+        <path key={i} d={`M${3 + i * 6.4} 2h4.600l-2.600 18H${0.400 + i * 6.4}z`} fill={i === 2 ? 'var(--accent)' : 'currentColor'} opacity={i === 2 ? 1 : 0.55} />
+      ))}
     </svg>
   );
 }
@@ -53,6 +62,12 @@ function FooterMeta({ app }: { app: Meta }) {
 export function App() {
   const meta = useMeta();
   useMetaCollectorBridge();
+  const { pathname } = useLocation();
+  const navigation = useNavigationType();
+  // A followed link starts at the top; Back keeps the browser's restored position.
+  useLayoutEffect(() => {
+    if (navigation !== 'POP') window.scrollTo(0, 0);
+  }, [pathname, navigation]);
   return (
     <div className="app">
       <a href="#main" className="skip-link">Aller au contenu</a>
@@ -60,27 +75,22 @@ export function App() {
         <div className="topbar__inner">
           <Link to="/" className="brand">
             <Logo />
-            <span>Compo<span className="brand__accent"> entre amis</span></span>
+            <span>Compo entre amis</span>
           </Link>
           <nav className="nav" aria-label="Navigation principale">
             {NAV.map((n) => (
-              <NavLink key={n.to} to={n.to} end={n.end} className={({ isActive }) => `nav__link ${isActive ? 'is-active' : ''}`}>
-                {n.short ? (
-                  <>
-                    <span className="nav__full">{n.label}</span>
-                    <span className="nav__short">{n.short}</span>
-                  </>
-                ) : n.label}
-              </NavLink>
+              <Link key={n.to} to={n.to} className={`nav__link ${isCurrent(pathname, n) ? 'is-active' : ''}`} aria-current={isCurrent(pathname, n) ? 'page' : undefined}>
+                <Icon name={n.icon} />
+                <span>{n.label}</span>
+              </Link>
             ))}
           </nav>
         </div>
       </header>
 
-      {meta.data && !meta.data.riot_configured && (
+      {meta.data && !meta.data.riot_configured && pathname === '/' && (
         <div className="banner" role="status">
-          <span aria-hidden="true">ⓘ</span>
-          <span>Clé API Riot non configurée — les joueurs sont créés en mode manuel (ajoute leur pool de champions à la main)</span>
+          <span>Sans clé API Riot, les joueurs sont en mode manuel : ajoute leurs champions à la main depuis leur profil.</span>
         </div>
       )}
       {meta.isError && (
@@ -89,7 +99,7 @@ export function App() {
         </div>
       )}
 
-      <main id="main" className="main">
+      <main id="main" className={`main ${pathname.startsWith('/draft/') ? 'main--wide' : ''}`}>
         <PasswordGate required={Boolean(meta.data?.password_required)}>
         <Routes>
           <Route path="/" element={<TeamPage />} />
@@ -97,6 +107,7 @@ export function App() {
           <Route path="/compositions" element={<CompositionsPage />} />
           <Route path="/matchup" element={<MatchupPage />} />
           <Route path="/saved" element={<SavedPage />} />
+          <Route path="/draft" element={<DraftHomePage />} />
           <Route path="/draft/:kind/:id" element={<DraftPage />} />
           <Route path="/meta" element={<MetaPage />} />
           <Route

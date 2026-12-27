@@ -1,12 +1,15 @@
 import { useEffect, useId, useState, type FormEvent } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import {
   useChampionMap, useCreatePlayer, useDeletePlayer, useDeleteTeam, useMeta, usePlayers, useSaveTeam, useSyncPlayer, useTeams,
 } from '../api/hooks';
 import type { Player, Team } from '../api/types';
 import { Avatar, ChampionAvatar } from '../components/ChampionAvatar';
+import { useConfirm } from '../components/Confirm';
+import { Icon } from '../components/icons';
+import { Menu } from '../components/Menu';
 import { Modal } from '../components/Modal';
-import { Chip, EmptyState, ErrorMessage, RoleBadge, SectionTitle, SkeletonCards, Spinner } from '../components/ui';
+import { EmptyState, ErrorMessage, RoleBadge, SectionTitle, Skeleton, Spinner } from '../components/ui';
 import { formatRank, parseRiotId, riotId } from '../lib/format';
 import { MOCK_MODE } from '../api/client';
 import { useUpcomingClash } from '../api/clashHooks';
@@ -76,63 +79,62 @@ function AddFriendForm() {
           {create.isPending ? <><Spinner label="Ajout en cours" /> Ajout…</> : 'Ajouter'}
         </button>
       </div>
-      <p id={`${id}-hint`} className="hint">Le Riot ID se trouve dans le client, sous ton nom : « Nom#TAG ».</p>
+      <p id={`${id}-hint`} className="hint">Il est affiché dans le client, sous son nom.</p>
       {localError && <ErrorMessage error={localError} />}
       {create.isError && <ErrorMessage error={create.error} />}
     </form>
   );
 }
 
-function PlayerCard({ player }: { player: Player }) {
+function PlayerRow({ player }: { player: Player }) {
   const champs = useChampionMap();
+  const navigate = useNavigate();
   const sync = useSyncPlayer();
   const del = useDeletePlayer();
   const meta = useMeta();
   const canSync = Boolean(player.puuid || meta.data?.riot_configured);
   const top = player.pool.slice(0, 3);
-  const onDelete = () => {
-    if (window.confirm(`Supprimer ${riotId(player)} ? Il sera aussi retiré des équipes.`)) del.mutate(player.id);
+  const confirm = useConfirm();
+  const onDelete = async () => {
+    const ok = await confirm({
+      title: `Supprimer ${player.game_name} ?`,
+      text: 'Ses préférences et son pool seront perdus, et il ne fera plus partie des équipes.',
+      confirmLabel: 'Supprimer',
+    });
+    if (ok) del.mutate(player.id);
   };
   return (
-    <li className="card player-card">
-      <div className="player-card__head">
-        <Avatar src={player.profile_icon_url} name={player.game_name} size={52} round />
-        <div className="player-card__id">
-          <Link to={`/players/${player.id}`} className="player-card__name">
-            {player.game_name}<span className="tag">#{player.tag_line}</span>
-          </Link>
-          <div className="player-card__meta">
-            {player.summoner_level !== null && <span>Niv. {player.summoner_level}</span>}
-            <span>{formatRank(player.rank)}</span>
-            {!player.puuid && <Chip tone="muted">Manuel</Chip>}
-          </div>
-        </div>
+    <li className="prow">
+      <Avatar src={player.profile_icon_url} name={player.game_name} size={48} round />
+      <div className="prow__id">
+        <Link to={`/players/${player.id}`} className="prow__name">
+          {player.game_name}<span className="tag">#{player.tag_line}</span>
+        </Link>
+        <span className="muted small">{player.puuid ? formatRank(player.rank) : 'Joueur manuel'}</span>
       </div>
-      <div className="player-card__roles" aria-label="Rôles préférés">
+      <div className="prow__roles" aria-label="Rôles préférés">
         {player.preferences.roles.length
-          ? player.preferences.roles.map((r) => <RoleBadge key={r} role={r} />)
-          : <span className="muted small">Aucun rôle préféré</span>}
+          ? player.preferences.roles.map((r) => <RoleBadge key={r} role={r} compact />)
+          : <Link to={`/players/${player.id}`} className="small">Choisir ses rôles</Link>}
       </div>
-      <div className="player-card__pool">
-        {top.length ? (
-          top.map((e) => <ChampionAvatar key={e.champion_id} champion={champs.get(e.champion_id)} id={e.champion_id} size={30} showName />)
-        ) : (
-          <span className="muted small">Pool vide — <Link to={`/players/${player.id}`}>ajoute des champions</Link></span>
-        )}
+      <div className="prow__pool" aria-label="Meilleurs champions">
+        {top.length
+          ? top.map((e) => <ChampionAvatar key={e.champion_id} champion={champs.get(e.champion_id)} id={e.champion_id} size={40} />)
+          : <Link to={`/players/${player.id}`} className="small">Ajouter des champions</Link>}
       </div>
-      {(sync.isError || del.isError) && <ErrorMessage error={sync.error ?? del.error} />}
-      <div className="player-card__actions">
-        <Link to={`/draft/player/${player.id}`} className="btn btn--primary btn--sm" aria-label={`Draft en direct pour ${riotId(player)}`}>Draft</Link>
-        <Link to={`/players/${player.id}`} className="btn btn--ghost btn--sm">Profil</Link>
-        {canSync && (
-          <button type="button" className="btn btn--ghost btn--sm" onClick={() => sync.mutate(player.id)} disabled={sync.isPending}>
-            {sync.isPending ? 'Synchro…' : 'Synchroniser'}
-          </button>
-        )}
-        <button type="button" className="btn btn--danger btn--sm" onClick={onDelete} disabled={del.isPending} aria-label={`Supprimer ${riotId(player)}`}>
-          Supprimer
-        </button>
+      <div className="prow__actions">
+        <Link to={`/draft/player/${player.id}`} className="btn btn--sm" aria-label={`Draft en direct pour ${riotId(player)}`}>Draft</Link>
+        <Menu
+          label={`Autres actions pour ${riotId(player)}`}
+          items={[
+            { label: 'Voir le profil', onSelect: () => navigate(`/players/${player.id}`) },
+            ...(canSync ? [{ label: sync.isPending ? 'Synchronisation…' : 'Synchroniser avec Riot', disabled: sync.isPending, onSelect: () => sync.mutate(player.id) }] : []),
+            { label: 'Supprimer', danger: true, disabled: del.isPending, onSelect: () => void onDelete() },
+          ]}
+        />
       </div>
+      {sync.isPending && <p className="prow__note small muted"><Spinner label="Synchronisation" /> Synchronisation avec Riot…</p>}
+      {(sync.isError || del.isError) && <div className="prow__note"><ErrorMessage error={sync.error ?? del.error} /></div>}
     </li>
   );
 }
@@ -208,15 +210,19 @@ function TeamsSection({ players }: { players: Player[] }) {
   const del = useDeleteTeam();
   const [editing, setEditing] = useState<Team | 'new' | null>(null);
   const byId = new Map(players.map((p) => [p.id, p]));
+  const confirm = useConfirm();
+  const remove = async (t: Team) => {
+    if (await confirm({ title: `Supprimer « ${t.name} » ?`, text: 'Les joueurs restent dans ta liste d’amis.', confirmLabel: 'Supprimer' })) del.mutate(t.id);
+  };
 
   return (
     <section className="section">
       <SectionTitle
-        action={<button type="button" className="btn btn--ghost btn--sm" onClick={() => setEditing('new')} disabled={!players.length}>+ Nouvelle équipe</button>}
+        action={<button type="button" className="btn btn--ghost btn--sm" onClick={() => setEditing('new')} disabled={!players.length}><Icon name="plus" size={16} /> Nouvelle équipe</button>}
       >
         Équipes
       </SectionTitle>
-      {teams.isPending && <SkeletonCards count={2} height={70} />}
+      {teams.isPending && <Skeleton height={150} />}
       {teams.isError && <ErrorMessage error={teams.error} onRetry={() => teams.refetch()} />}
       {del.isError && <ErrorMessage error={del.error} />}
       {teams.data && teams.data.length === 0 && (
@@ -228,39 +234,47 @@ function TeamsSection({ players }: { players: Player[] }) {
         </EmptyState>
       )}
       {teams.data && teams.data.length > 0 && (
-        <ul className="grid">
-          {teams.data.map((t) => (
-            <li key={t.id} className="card team-card">
-              <div className="team-card__head">
-                <h3>{t.name}</h3>
-                <span className="muted small">{t.player_ids.length}/5</span>
-              </div>
-              <div className="team-card__members">
-                {t.player_ids.map((pid) => {
-                  const p = byId.get(pid);
-                  return p ? (
-                    <Link key={pid} to={`/players/${pid}`} className="member" title={riotId(p)}>
-                      <Avatar src={p.profile_icon_url} name={p.game_name} size={28} round />
-                      <span>{p.game_name}</span>
-                    </Link>
-                  ) : null;
-                })}
-                {t.player_ids.length === 0 && <span className="muted small">Aucun joueur</span>}
-              </div>
-              <div className="player-card__actions">
-                <Link to={`/draft/team/${t.id}`} className="btn btn--primary btn--sm" aria-label={`Draft en direct pour l’équipe ${t.name}`}>Draft</Link>
-                <Link to={`/compositions?team=${t.id}`} className="btn btn--ghost btn--sm">Composer</Link>
-                <button type="button" className="btn btn--ghost btn--sm" onClick={() => setEditing(t)}>Modifier</button>
-                <button
-                  type="button"
-                  className="btn btn--danger btn--sm"
-                  onClick={() => window.confirm(`Supprimer l’équipe « ${t.name} » ?`) && del.mutate(t.id)}
-                >
-                  Supprimer
-                </button>
-              </div>
-            </li>
-          ))}
+        <ul className="teams">
+          {teams.data.map((t) => {
+            const members = t.player_ids.map((pid) => byId.get(pid)).filter((p): p is Player => !!p);
+            return (
+              <li key={t.id} className="team">
+                <header className="team__head">
+                  <h3 className="team__name">{t.name}</h3>
+                  <Menu
+                    label={`Autres actions pour ${t.name}`}
+                    items={[
+                      { label: 'Modifier l’équipe', onSelect: () => setEditing(t) },
+                      { label: 'Supprimer', danger: true, onSelect: () => void remove(t) },
+                    ]}
+                  />
+                </header>
+                <ul className="seats" aria-label={`${members.length} joueurs sur 5`}>
+                  {members.map((p) => (
+                    <li key={p.id}>
+                      <Link to={`/players/${p.id}`} className="seat" title={riotId(p)}>
+                        <Avatar src={p.profile_icon_url} name={p.game_name} size={56} round />
+                        <span className="seat__name">{p.game_name}</span>
+                        <span className="seat__roles">{p.preferences.roles.slice(0, 2).map((r) => <RoleBadge key={r} role={r} compact />)}</span>
+                      </Link>
+                    </li>
+                  ))}
+                  {Array.from({ length: Math.max(0, 5 - members.length) }, (_, i) => (
+                    <li key={`free-${i}`}>
+                      <button type="button" className="seat seat--free" onClick={() => setEditing(t)} aria-label={`Ajouter un joueur à ${t.name}`}>
+                        <span className="seat__plus"><Icon name="plus" /></span>
+                        <span className="seat__name">Libre</span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+                <footer className="team__actions">
+                  <Link to={`/draft/team/${t.id}`} className="btn btn--primary btn--lg" aria-label={`Lancer la draft de ${t.name}`}>Lancer la draft</Link>
+                  <Link to={`/compositions?team=${t.id}`} className="btn btn--ghost btn--lg">Trouver une compo</Link>
+                </footer>
+              </li>
+            );
+          })}
         </ul>
       )}
       <TeamEditor team={editing} players={players} onClose={() => setEditing(null)} />
@@ -299,7 +313,6 @@ function ResyncBanner({ players }: { players: Player[] }) {
 
   return (
     <div className="banner banner--action" role="status">
-      <span aria-hidden="true">ⓘ</span>
       <span className="banner__text">
         {progress
           ? `Synchronisation ${progress.done + 1} sur ${progress.total}…`
@@ -317,31 +330,33 @@ function ResyncBanner({ players }: { players: Player[] }) {
 
 export function TeamPage() {
   const players = usePlayers();
+  const empty = players.data?.length === 0;
   return (
     <div className="page">
       <header className="page__head">
-        <h1>Équipe</h1>
-        <p className="lead">Ajoute tes amis, indique ce qu’ils savent jouer et ce qu’ils ont envie de jouer.</p>
+        <h1>{empty ? 'Commence par tes amis' : 'Qui joue ce soir ?'}</h1>
+        {empty && <p className="lead">Ajoute chacun avec son Riot ID. On retrouve ses champions, puis on propose des compos et des picks à toute l’équipe.</p>}
       </header>
       {players.data && <ResyncBanner players={players.data} />}
-      <AddFriendForm />
-      <section className="section">
-        <SectionTitle>Joueurs</SectionTitle>
-        {players.isPending && <SkeletonCards count={3} height={150} />}
-        {players.isError && <ErrorMessage error={players.error} onRetry={() => players.refetch()} />}
-        {players.data && players.data.length === 0 && (
-          <EmptyState title="Aucun ami pour l’instant">
-            Ajoute ton premier ami avec son Riot ID (Nom#TAG) dans le formulaire ci-dessus.
-          </EmptyState>
+      {!!players.data?.length && <TeamsSection players={players.data} />}
+      <div className="home">
+        {!empty && (
+          <section className="section home__main">
+            <SectionTitle>Joueurs</SectionTitle>
+            {players.isPending && <div className="stack" aria-busy="true"><Skeleton height={64} /><Skeleton height={64} /><Skeleton height={64} /></div>}
+            {players.isError && <ErrorMessage error={players.error} onRetry={() => players.refetch()} />}
+            {players.data && (
+              <ul className="prows">
+                {players.data.map((p) => <PlayerRow key={p.id} player={p} />)}
+              </ul>
+            )}
+          </section>
         )}
-        {players.data && players.data.length > 0 && (
-          <ul className="grid">
-            {players.data.map((p) => <PlayerCard key={p.id} player={p} />)}
-          </ul>
-        )}
-      </section>
-      {players.data && <TeamsSection players={players.data} />}
-      <ClashSection />
+        <div className="home__side">
+          <AddFriendForm />
+          <ClashSection />
+        </div>
+      </div>
     </div>
   );
 }

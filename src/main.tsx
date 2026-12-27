@@ -3,7 +3,13 @@ import ReactDOM from 'react-dom/client';
 import { HashRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { App } from './App';
-import './styles.css';
+import { ConfirmProvider } from './components/Confirm';
+import '@fontsource-variable/sofia-sans';
+import '@fontsource-variable/sofia-sans-extra-condensed';
+import './styles/base.css';
+import './styles/pages.css';
+import './styles/draft.css';
+import './styles/meta.css';
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -16,7 +22,9 @@ ReactDOM.createRoot(document.getElementById('root')!).render(
     <QueryClientProvider client={queryClient}>
       {/* Hash URLs (#/compositions): no server rewrite needed, works in any sub-folder. */}
       <HashRouter>
-        <App />
+        <ConfirmProvider>
+          <App />
+        </ConfirmProvider>
       </HashRouter>
     </QueryClientProvider>
   </React.StrictMode>,

@@ -24,7 +24,7 @@ PHP garde la clé Riot et stocke les données partagées.
 - **Historique et méta** : la forme récente de chacun (20 dernières parties), les duels de lane
   déjà joués, les champions qui ont bien marché quand vous jouiez ensemble, et la méta du patch
   (parties Challenger/Grandmaster collectées automatiquement) influencent les compos et les matchups.
-- **Draft en direct** : depuis un joueur ou une équipe, saisie partagée des picks et bans,
+- **Draft en direct** : entrée « Draft » du menu, ou depuis un joueur ou une équipe ; saisie partagée des picks et bans,
   3 à 5 champions conseillés par ami, bans conseillés et lecture des forces/faiblesses adverses.
   Remplissage automatique avec le programme compagnon Windows (`companion/`), détection de la
   partie lancée via l'API Riot.

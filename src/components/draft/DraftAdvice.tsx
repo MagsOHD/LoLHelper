@@ -1,20 +1,57 @@
 import { useChampionMap, useThemeLabels } from '../../api/hooks';
 import type { BanAdvice, DraftAllySlot, EnemyDraftAnalysis, Player, PlayerPickAdvice } from '../../api/types';
 import { Avatar, ChampionAvatar } from '../ChampionAvatar';
+import { ChampionArt } from '../ChampionArt';
 import { DamageProfile } from '../GamePlanView';
-import { BulletList, Chip, Pips, RoleBadge } from '../ui';
+import { RoleIcon } from '../icons';
+import { BulletList, Chip, Pips } from '../ui';
 
-function ScorePill({ score }: { score: number }) {
+function Score({ score }: { score: number }) {
   const v = Math.round(Math.max(0, Math.min(100, score)));
   const tone = v >= 75 ? 'high' : v >= 55 ? 'mid' : 'low';
+  return <span className={`rec__score rec__score--${tone}`} role="img" aria-label={`Score ${v} sur 100`}>{v}</span>;
+}
+
+/** Champion locked for this friend, if any. */
+export function lockedChampion(advice: PlayerPickAdvice, slot: DraftAllySlot | undefined): string | null {
+  return advice.locked_champion_id ?? (slot?.locked ? slot.champion_id ?? null : null);
+}
+
+/** One friend per tab: their name, role, and either the locked champion or the best suggestion. */
+export function FriendTabs({ advice, players, slots, current, onSelect }: {
+  advice: PlayerPickAdvice[];
+  players: Map<string, Player>;
+  slots: DraftAllySlot[];
+  current: string | null;
+  onSelect: (playerId: string) => void;
+}) {
+  const champs = useChampionMap();
   return (
-    <span className={`score-pill score-pill--${tone}`} role="img" aria-label={`Score ${v} sur 100`}>
-      {v}
-    </span>
+    <div className="ftabs" role="group" aria-label="Ami à conseiller">
+      {advice.map((a) => {
+        const p = players.get(a.player_id);
+        const locked = lockedChampion(a, slots.find((s) => s.player_id === a.player_id));
+        const best = a.picks[0]?.champion_id ?? null;
+        const cid = locked ?? best;
+        const on = current === a.player_id;
+        return (
+          <button key={a.player_id} type="button" className={`ftab ${on ? 'is-active' : ''} ${locked ? 'is-done' : ''}`} aria-pressed={on} onClick={() => onSelect(a.player_id)}>
+            {cid ? <ChampionAvatar champion={champs.get(cid)} id={cid} size={36} /> : <Avatar src={p?.profile_icon_url} name={p?.game_name ?? 'Joueur'} size={36} />}
+            <span className="ftab__main">
+              <span className="ftab__name">{p?.game_name ?? 'Joueur'}</span>
+              <span className="ftab__state">
+                {a.role && <RoleIcon role={a.role} size={14} />}
+                {locked ? 'Verrouillé' : best ? 'À choisir' : 'Sans conseil'}
+              </span>
+            </span>
+          </button>
+        );
+      })}
+    </div>
   );
 }
 
-export function PickAdviceCard({ advice, player, slot, onChoose }: {
+export function PickAdvicePanel({ advice, player, slot, onChoose }: {
   advice: PlayerPickAdvice;
   player: Player | undefined;
   slot: DraftAllySlot | undefined;
@@ -22,57 +59,47 @@ export function PickAdviceCard({ advice, player, slot, onChoose }: {
 }) {
   const champs = useChampionMap();
   const name = player?.game_name ?? 'Joueur';
-  const locked = advice.locked_champion_id ?? (slot?.locked ? slot.champion_id : null);
+  const locked = lockedChampion(advice, slot);
   const hovered = !slot?.locked ? slot?.champion_id ?? null : null;
-  const headingId = `advice-${advice.player_id}`;
+  if (locked) {
+    return (
+      <p className="notice">
+        {name} a verrouillé <strong>{champs.get(locked)?.name ?? locked}</strong>. Déverrouille sa case pour revoir les propositions.
+      </p>
+    );
+  }
+  if (!advice.picks.length) return <p className="muted">Pas de recommandation pour {name} pour l’instant.</p>;
   return (
-    <article className={`card advice ${locked ? 'advice--done' : ''}`} aria-labelledby={headingId}>
-      <header className="advice__head">
-        <Avatar src={player?.profile_icon_url} name={name} size={34} round />
-        <h3 id={headingId} className="advice__name">{name}</h3>
-        {advice.role ? <RoleBadge role={advice.role} /> : <Chip tone="muted">Rôle à définir</Chip>}
-      </header>
-      {locked ? (
-        <p className="advice__locked">
-          <ChampionAvatar champion={champs.get(locked)} id={locked} size={28} showName />
-          <Chip tone="green">Verrouillé</Chip>
-        </p>
-      ) : advice.picks.length === 0 ? (
-        <p className="muted small">Pas de recommandation pour l’instant.</p>
-      ) : (
-        <ol className="recs">
-          {advice.picks.map((p, i) => {
-            const c = champs.get(p.champion_id);
-            const isHover = hovered === p.champion_id;
-            return (
-              <li key={p.champion_id} className={`rec ${i === 0 ? 'rec--best' : ''} ${isHover ? 'rec--hover' : ''}`}>
-                <ChampionAvatar champion={c} id={p.champion_id} size={42} />
-                <div className="rec__main">
-                  <div className="rec__title">
-                    <strong>{c?.name ?? p.champion_id}</strong>
-                    <ScorePill score={p.score} />
-                  </div>
-                  {p.reasons.length > 0 && (
-                    <ul className="rec__reasons">
-                      {p.reasons.slice(0, 3).map((r, j) => <li key={j}>{r}</li>)}
-                    </ul>
-                  )}
-                </div>
-                <button
-                  type="button"
-                  className={`btn btn--sm ${isHover ? 'btn--ghost' : i === 0 ? 'btn--primary' : 'btn--ghost'} rec__btn`}
-                  onClick={() => onChoose(p.champion_id)}
-                  aria-pressed={isHover}
-                  aria-label={isHover ? `${c?.name ?? p.champion_id} déjà en survol pour ${name}` : `Choisir ${c?.name ?? p.champion_id} pour ${name}`}
-                >
-                  {isHover ? 'En survol' : 'Choisir'}
-                </button>
-              </li>
-            );
-          })}
-        </ol>
-      )}
-    </article>
+    <ol className="recs" aria-label={`Champions conseillés pour ${name}`}>
+      {advice.picks.map((p, i) => {
+        const c = champs.get(p.champion_id);
+        const cname = c?.name ?? p.champion_id;
+        const isHover = hovered === p.champion_id;
+        return (
+          <li key={p.champion_id} className={`rec ${i === 0 ? 'rec--best' : ''} ${isHover ? 'rec--hover' : ''}`}>
+            <ChampionArt champion={c} id={p.champion_id} className="rec__art" />
+            <div className="rec__main">
+              <strong className="rec__name">{cname}</strong>
+              {p.reasons.length > 0 && (
+                <ul className="rec__reasons">
+                  {p.reasons.slice(0, 3).map((r, j) => <li key={j}>{r}</li>)}
+                </ul>
+              )}
+            </div>
+            <Score score={p.score} />
+            <button
+              type="button"
+              className={`btn ${!isHover && i === 0 ? 'btn--primary' : 'btn--ghost'} rec__btn`}
+              onClick={() => onChoose(p.champion_id)}
+              aria-pressed={isHover}
+              aria-label={isHover ? `${cname} déjà en survol pour ${name}` : `Choisir ${cname} pour ${name}`}
+            >
+              {isHover ? 'En survol' : 'Choisir'}
+            </button>
+          </li>
+        );
+      })}
+    </ol>
   );
 }
 
