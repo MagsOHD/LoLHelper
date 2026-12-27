@@ -67,7 +67,7 @@
 .tier__tab { display: inline-flex; align-items: center; gap: 6px; flex: 1 0 auto; justify-content: center; }
 .tier__tab-short { display: none; }
 .tier__count { font-size: 0.9rem; font-weight: 700; color: var(--muted); background: var(--surface-2); border-radius: 3px; padding: 0 6px; min-width: 20px; }
-.tier__tab.is-active .tier__count { color: var(--accent-text); background: color-mix(in srgb, var(--accent-text) 14%, transparent); }
+.tier__tab.is-active .tier__count { color: var(--accent-text); background: color-mix(in srgb, var(--accent-text) 10%, transparent); }
 .tier__tools { display: flex; gap: 10px; align-items: flex-end; flex-wrap: wrap; }
 .tier__search { flex: 1 1 200px; }
 .tier__min { flex: 0 0 120px; }
